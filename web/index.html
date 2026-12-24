@@ -83,7 +83,7 @@ output{min-width:76px;text-align:center;font-weight:700;font-variant-numeric:tab
 .status{display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;flex-wrap:wrap;margin-top:12px;padding:12px 14px;background:var(--bg);border-radius:12px}
 .werte{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
 .wert.doppelt{grid-column:span 2}
-.wert{background:var(--bg);border-radius:12px;padding:12px 14px;display:grid;gap:2px}
+.wert{background:var(--bg);border-radius:12px;padding:12px 14px;display:grid;gap:2px;align-content:start}
 .wert .klein{display:flex;gap:6px;align-items:center}
 .wert .i{width:16px;height:16px}
 .wert b{font-size:24px;font-variant-numeric:tabular-nums}
@@ -117,6 +117,7 @@ input[type=range]{width:100%;min-height:44px;accent-color:var(--heiz);cursor:poi
 .schalter{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--text);font-size:16px;cursor:pointer}
 .schalter input{width:22px;height:22px;accent-color:var(--gruen);cursor:pointer}
 fieldset .gross{margin-top:12px}
+#bReset{margin:14px 0 8px}
 #toast{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:10px;align-items:center;width:max-content;max-width:min(92vw,480px);background:var(--karte2);border-left:4px solid var(--gelb);border-radius:12px;padding:14px 18px;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:10;animation:rein .25s ease-out}
 #toast .i{color:var(--gelb)}
 #toast[hidden]{display:none}
@@ -166,6 +167,7 @@ dialog p{color:var(--grau);margin:0 0 20px}
     <a href="#fahrzeug"><svg class="i"><use href="#auto"/></svg>Fahrzeug</a>
     <a href="#setup"><svg class="i"><use href="#regler"/></svg>Setup</a>
   </nav>
+  <div class="banner" id="warnung" role="status" hidden></div>
   <div class="banner" id="weg" role="status" hidden>Keine Verbindung zum Gateway, die Werte sind veraltet.</div>
 </header>
 
@@ -225,12 +227,18 @@ dialog p{color:var(--grau);margin:0 0 20px}
   <div class="werte">
     <div class="wert doppelt"><span class="klein"><svg class="i"><use href="#tacho"/></svg>Kilometerstand</span><b id="wKm">--</b></div>
     <div class="wert doppelt"><span class="klein"><svg class="i"><use href="#tank"/></svg>Tank</span><b id="wTank">--</b></div>
+    <div class="wert doppelt"><span class="klein"><svg class="i"><use href="#auto"/></svg>Reichweite</span><b id="wReich">--</b></div>
+    <div class="wert"><span class="klein"><svg class="i"><use href="#tank"/></svg>Ø Langzeit</span><b id="wLang">--</b><span class="klein" id="wLangKm"></span></div>
+    <div class="wert"><span class="klein"><svg class="i"><use href="#tank"/></svg>Ø seit Reset</span><b id="wReset">--</b><span class="klein" id="wResetKm"></span></div>
     <div class="wert"><span class="klein"><svg class="i"><use href="#thermo"/></svg>Kühlwasser</span><b id="wKw">--</b></div>
+    <div class="wert"><span class="klein"><svg class="i"><use href="#thermo"/></svg>Motor</span><b id="wMotor">--</b></div>
+    <div class="wert"><span class="klein"><svg class="i"><use href="#thermo"/></svg>Motoröl</span><b id="wOel">--</b></div>
     <div class="wert"><span class="klein"><svg class="i"><use href="#thermo"/></svg>Außen</span><b id="wAussen">--</b></div>
     <div class="wert"><span class="klein"><svg class="i"><use href="#blitz"/></svg>Bordspannung</span><b id="wSpannung">--</b></div>
   </div>
-  <div class="chips"><span class="chip" id="cBrenner"></span><span class="chip" id="cPumpe"></span><span class="chip" id="cGeblaese"></span><span class="chip" id="cZuendung"></span></div>
-  <p class="hilfe">Tank kommt nur bei Zündung an, danach bleibt der letzte Wert stehen.</p>
+  <div class="chips"><span class="chip" id="cBrenner"></span><span class="chip" id="cPumpe"></span><span class="chip" id="cGeblaese"></span><span class="chip" id="cZuendung"></span><span class="chip" id="cLicht"></span></div>
+  <button class="gross" id="bReset">Verbrauch zurücksetzen</button>
+  <p class="hilfe">Motor und Motoröl gibt es nur bei Zündung an. Der Tank kommt auch nur dann, sein letzter Wert bleibt aber stehen. Reichweite und Langzeitverbrauch rechnet das Auto selbst, es sind die Werte aus dem Kombi. Zurückgesetzt wird nur „seit Reset“.</p>
 </section>
 </div>
 
@@ -249,6 +257,8 @@ dialog p{color:var(--grau);margin:0 0 20px}
       <label for="tankGr">Tankgröße</label>
       <select id="tankGr"><option value="70">Klein (70 l, Serie)</option><option value="80">Groß (80 l)</option></select>
       <p class="hilfe">Für den Füllstand in Prozent. Welcher Tank drin ist, zeigt die PR-Nummer auf dem Aufkleber vorn im Serviceheft: 2G0 = 70 l, 2G2 = 80 l. Fehlt sie dort, nach dem Volltanken unter „Fahrzeug“ nachsehen: Deutlich über 70 l heißt großer Tank.</p>
+      <label class="schalter"><input type="checkbox" id="ortAn">Standort an Home Assistant senden</label>
+      <p class="hilfe">GPS-Position aus dem Navi, nur über MQTT und nur, solange das Gateway im WLAN ist. Ausschalten löscht die letzte Position beim Broker.</p>
     </fieldset>
 
     <form id="fWlan" novalidate>
@@ -443,20 +453,31 @@ function zeigen() {
   $('campWert').textContent = z.campVor >= 0 ? '0165 = ' + z.campWert + ' · vor ' + dauer(z.campVor) + ' gesetzt' : '';
 
   $('wKw').textContent = zahl(z.kw, 0, ' °C');
+  $('wMotor').textContent = zahl(z.motor, 0, ' °C');
+  $('wOel').textContent = zahl(z.oel, 0, ' °C');
   $('wAussen').textContent = zahl(z.aussen, 1, ' °C');
   $('wSpannung').textContent = zahl(z.spannung, 1, ' V');
   $('wTank').textContent = zahl(z.tank, 0, ' l · ' + z.tankProzent + ' %');
+  $('wReich').textContent = zahl(z.reichweite, 0, ' km');
+  $('wLang').textContent = zahl(z.langzeit, 1, '');
+  $('wLangKm').textContent = 'l/100 km · ' + z.langzeitKm.toLocaleString('de-DE') + ' km';
+  $('wReset').textContent = zahl(z.seitReset, 1, '');
+  $('wResetKm').textContent = 'l/100 km · ' + z.seitResetKm.toLocaleString('de-DE') + ' km';
   $('wKm').textContent = z.km == null ? '--' : z.km.toLocaleString('de-DE') + ' km';
   chip('cBrenner', z.brenner, 'Brenner');
   chip('cPumpe', z.pumpe, 'Pumpe');
   chip('cGeblaese', z.geblaese, 'Gebläse');
   chip('cZuendung', z.zuendung, 'Zündung');
+  chip('cLicht', z.licht, 'Licht');
+  $('warnung').hidden = !z.warnung;
+  $('warnung').textContent = 'Warnung: ' + z.warnung;
 
   DIAG.forEach(([, f], i) => diagDd[i].textContent = f(z));
   $('bBus').textContent = z.busFrei ? 'Bus-Zugang schließen' : 'Bus über WLAN freigeben (60 min)';
   feld('sperre', z.sperre);
   feld('wlanaus', z.wlanAus);
   feld('tankGr', z.tankGroesse);
+  $('ortAn').checked = z.ortAn;
 
   // neue Meldung als Hinweis, beim ersten Laden nur wenn sie frisch ist
   if (z.meldung && (letzteNr == null ? z.meldungVor < 60 : z.meldungNr != letzteNr)) toast(z.meldung);
@@ -484,6 +505,8 @@ document.querySelectorAll('[data-zeit]').forEach(e => e.onchange = zeitSenden);
 $('bBus').onclick = e => z && befehl('bus', z.busFrei ? 0 : 1, e.currentTarget);
 $('sperre').onchange = e => befehl('sperre', e.target.value);
 $('wlanaus').onchange = e => befehl('wlanaus', e.target.value);
+$('bReset').onclick = e => confirm('Verbrauch seit Reset auf null setzen?') && befehl('verbrauch', 0, e.currentTarget);
+$('ortAn').onchange = e => befehl('ort', +e.target.checked);
 $('tankGr').onchange = e => befehl('tank', e.target.value);
 
 async function einstLaden() {

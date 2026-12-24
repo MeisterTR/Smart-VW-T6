@@ -1,5 +1,6 @@
 // Smart VW T6: Gateway für den Komfort-CAN im Bulli (XIAO ESP32-C6, ohne Display). Bedeutung der IDs: docs/Busprotokoll.md.
 // - Hört den Komfort-CAN mit: Heizung 3E5, Climatronic 3E1, Dachuhr 5D3, Bordnetz 571/575, Uhrzeit 5A1, Außen 527, Tank 320.
+//   Dazu Motor 35B/555, Licht 531, Kontrollleuchten 320/470, GPS 486.
 // - Heizen/Aus: kurzer 5D3-Schub (02/00) wie die Dachuhr, bis die angesteckte Dachuhr übernimmt. Eigene Laufzeit als Grenze.
 // - Zeitsteuerung: Wochentage + Startzeit, optional nur unter einer Außentemperatur (Bus dafür einmal kurz wecken).
 // - Camping: Gebläse per Diagnose-Stellgliedtest 0165 der Climatronic (0x746/0x7B0) leise halten.
@@ -25,6 +26,10 @@ Zustand z;
 // Campingstufen -> Stellgliedwert 0165 (Skala 20..7F wie Diagnose 2617).
 // 39 ist der Wert des Standheizprogramms, dazwischen linear. Am Auto angehört (19.12.). Klingt eine Stufe falsch, hier nachstellen.
 const uint8_t CAMP_WERT[6] = {0, 0x23, 0x29, 0x2E, 0x34, 0x39};
+// Warnungen fürs Web und HA. "ungeprüft": Bit laut vw_pq.dbc, am Auto hat die Leuchte noch nie gebrannt.
+const char *const WARNUNG[WARNUNGEN] = {"Licht an ohne Zündung", "Lichtmaschine lädt nicht", "Öldruck (ungeprüft)",
+                                        "Kühlmittel fehlt (ungeprüft)", "Motor zu heiß (ungeprüft)", "Tank fast leer (ungeprüft)",
+                                        "Bordspannung zu niedrig (ungeprüft)"};
 static const uint8_t ZUENDUNG[4] = {0x87, 0x20, 0x00, 0x80};  // 0x575 "Zündung an" (gibt den Stellgliedtest frei)
 
 static bool txModus = false;
@@ -83,10 +88,34 @@ void canFrame(uint32_t id, const uint8_t *d, uint8_t n) {
     t527 = millis();
   } else if (id == 0x320 && n >= 3) {
     if (d[2] & 0x7F) z.tank = d[2] & 0x7F;  // Liter, nur bei Zündung an (sonst 00): letzten Wert behalten
+    z.kombi = d[0] | (d[2] & 0x80) >> 1;    // D1 Kontrollleuchten. Bit 2 "Öldruck" ist keine Warnung (nach Kaltstart 2 min an)
+  } else if (id == 0x35B && n >= 4) {
+    z.drehzahl = (d[1] | d[2] << 8) / 4.0f;
+    z.motorWasser = d[3] > 1 ? d[3] * 0.75f - 48 : NAN;
+  } else if (id == 0x555 && n >= 8) {
+    z.oel = d[7] > 1 ? d[7] - 60 : NAN;     // 00/01 = kein Wert
+  } else if (id == 0x531 && n >= 4) {
+    if (d[3] == (d[0] ^ d[1] ^ d[2])) z.licht = d[0];
+  } else if (id == 0x486 && n >= 8) {
+    uint64_t v = 0;
+    for (int i = 0; i < 8; i++) v |= (uint64_t)d[i] << (8 * i);
+    int32_t b = v & 0x7FFFFFF, l = v >> 27 & 0xFFFFFFF;
+    if (d[7] & 0x80 && b <= 90000000 && l <= 180000000) {  // Bit 63 = GPS hat Empfang
+      z.breite = v >> 55 & 1 ? -b : b;                     // Bit 55/56 Süd/West: vermutet, hier immer 0
+      z.laenge = v >> 56 & 1 ? -l : l;
+    }
   } else if (id == 0x629 && n >= 7) {
     uint32_t km = d[4] | d[5] << 8 | (d[6] & 0x0F) << 16;  // D5–D7, untere 20 Bit (wie 65D = PQ Kombi_3)
     if (km && km != 0xFFFFF) z.km = km;
+    uint16_t r = (d[2] | d[3] << 8) & 0x3FFF;  // D3/D4 Reichweite, kurz nach Zündung an noch ungültig
+    if (r < 0x3FFE) z.verbrauch.reichweite = r;
+  } else if (id == 0x62B && n >= 6) {
+    z.verbrauch.fahrt(d);
+  } else if (id == 0x62D && n >= 4) {
+    z.verbrauch.langzeit = (d[0] | d[1] << 8) & 0xFFF;
+    z.verbrauch.langzeitKm = (d[2] | d[3] << 8) & 0x3FFF;
   } else if (id == 0x470 && n >= 2) {
+    z.bsg = d[0], z.bsg2 = d[1];
     z.tueren = d[1];  // PQ BSG_Kombi D2: offene Türen, am 19.12. einzeln zugeordnet (auch "nicht ganz eingerastet" zählt als offen)
   } else if ((id == 0x381 || id == 0x3B5) && n >= 3) {
     z.fenster[id == 0x3B5] = d[2];  // Fensterposition Fahrer/Beifahrer, 00 zu … C1 offen (19.12.)
@@ -554,6 +583,24 @@ static void ruheMessung() {
   uds(TP, 2);
 }
 
+// Warnungen setzen. Gilt eine Prüfung gerade nicht (Zündung aus, Bus schläft), bleibt der letzte Stand:
+// was unterwegs geleuchtet hat, steht dann zu Hause noch in HA.
+static void warnungenPruefen() {
+  static Dauer d[WARNUNGEN];
+  bool zuend = zuendungAn(), motor = zuend && z.drehzahl > 500;
+  auto w = [](int i, bool gilt, bool an, uint32_t ms) {
+    if (d[i].pruefen(gilt && an, ms)) bitSet(z.warnungen, i);
+    else if (gilt && !an) bitClear(z.warnungen, i);
+  };
+  w(0, z.busWach && z.licht >= 0, !zuend && z.licht & 0x03, 120000);  // Leaving Home leuchtet nur 15 s
+  w(1, motor, z.bsg & 0x80, 10000);  // vor dem Motorstart ist die Leuchte normal
+  w(2, motor, z.kombi & 0x08, 5000);
+  w(3, zuend, z.kombi & 0x10, 5000);
+  w(4, zuend, z.kombi & 0x20, 5000);
+  w(5, zuend, z.kombi & 0x40, 5000);
+  w(6, zuend, z.bsg2 & 0x80, 5000);
+}
+
 #ifdef DEMO
 // Nur für Screenshots ohne Auto: echte Beispiel-Frames intern einspeisen. Auf den Bus geht dabei nichts.
 static void demo() {
@@ -570,7 +617,13 @@ static void demo() {
       {0x571, 6, {0x98, 0x1F, 0x00, 0x08, 0x04, 0x00}},              // 12,6 V
       {0x527, 8, {0, 0, 0, 0, 0, 0x6B, 0x67, 0}},                    // außen 3,5 °C
       {0x320, 3, {0x00, 0x00, 0x34}},                                // 52 l
-      {0x629, 8, {0x00, 0x80, 0x9A, 0x41, 0x11, 0xC8, 0x41, 0xFF}},  // 116.753 km
+      {0x629, 8, {0x00, 0x80, 0x9A, 0x41, 0x11, 0xC8, 0x41, 0xFF}},  // 116.753 km, Reichweite 410 km
+      {0x62B, 8, {0x66, 0x10, 0x09, 0x40, 0x0C, 0x00, 0x30, 0x40}},  // Fahrt: 10,2 l/100 km, 9 km
+      {0x62D, 8, {0x5E, 0x10, 0x68, 0x41, 0x67, 0x02, 0x23, 0x40}},  // Langzeit: 9,4 l/100 km, 360 km
+      {0x575, 4, {0x87, 0x20, 0x00, 0x80}},                          // Zündung an
+      {0x35B, 8, {0x00, 0xF5, 0x0C, 0xB4, 0x00, 0x34, 0x0E, 0x00}},  // 829 1/min, Motor 87 °C
+      {0x555, 8, {0xE0, 0x00, 0x7C, 0x80, 0x32, 0x10, 0x04, 0x98}},  // Öl 92 °C
+      {0x531, 4, {0x03, 0x20, 0x00, 0x23}},                          // Abblendlicht
       {0x591, 2, {0x00, 0x00}},                                      // aufgeschlossen
       {0x470, 2, {0x40, 0x08}},                                      // Schiebetür rechts offen
       {0x381, 3, {0x00, 0x00, 0x30}},                                // Fahrerfenster etwas offen
@@ -608,6 +661,7 @@ static void steuerung(void *) {
     }
     zeitsteuerung();
     ruheMessung();
+    warnungenPruefen();
     if (z.eigenerStart && millis() - z.startMs >= z.laufzeitMin * 60000UL) {
       meldung("Laufzeit abgelaufen");
       if (z.camp != CAMP_AUS) campEnde(true);
@@ -685,7 +739,31 @@ static void selbsttest() {
   if (fabsf(z.aussen - 1.0f) > 0.01f) fehler("527");
   const uint8_t km[8] = {0x00, 0x80, 0x9A, 0x41, 0x11, 0xC8, 0x41, 0xFF};  // 19.12.: 116.753 km
   canFrame(0x629, km, 8);
-  if (z.km != 116753) fehler("629 km");
+  if (z.km != 116753 || z.verbrauch.reichweite != 410) fehler("629");
+  const uint8_t lz[8] = {0x60, 0x10, 0x6A, 0x41, 0xA7, 0x02, 0x20, 0x40};  // 19.12.: 9,6 l/100 km wie im Kombi, 362 km
+  canFrame(0x62D, lz, 8);
+  if (z.verbrauch.langzeit != 96 || z.verbrauch.langzeitKm != 362) fehler("62D");
+  const uint8_t f1[8] = {0x5B, 0x10, 0x1E, 0x40, 0x41, 0x00, 0x1C, 0x40}, f0[8] = {0xFE, 0x1F, 0x00, 0x40, 0x00, 0x00, 0xFE, 0x7F},
+                f2[8] = {0x66, 0x10, 0x09, 0x40, 0x0C, 0x00, 0x30, 0x40};  // 30 km mit 9,1, neue Fahrt, 9 km mit 10,2
+  canFrame(0x62B, f1, 8);
+  canFrame(0x62B, f0, 8);
+  canFrame(0x62B, f2, 8);
+  if (z.verbrauch.km != 39 || z.verbrauch.ml != 3648 || fabsf(z.verbrauch.seitReset() - 9.35f) > 0.01f) fehler("62B");
+  const uint8_t mo[8] = {0x00, 0xF5, 0x0C, 0x8A, 0x00, 0x34, 0x0E, 0x00}, oe[8] = {0xE0, 0x00, 0x7C, 0x80, 0x32, 0x10, 0x04, 0x7A},
+                oe0[8] = {0xF0, 0x00, 0x7C, 0x80, 0x31, 0x50, 0x00, 0x01}, li[4] = {0xC1, 0x20, 0x20, 0xC1};  // 19.12.
+  canFrame(0x35B, mo, 8);
+  canFrame(0x555, oe, 8);
+  canFrame(0x531, li, 4);
+  if (fabsf(z.motorWasser - 55.5f) > 0.01f || fabsf(z.drehzahl - 829.25f) > 0.01f || z.oel != 62 || z.licht != 0xC1) fehler("35B/555/531");
+  canFrame(0x555, oe0, 8);
+  if (!isnan(z.oel)) fehler("555 ohne Wert");
+  uint8_t gp[8];  // erfunden: 52,5 Nord, 13,4 Ost, mit und ohne Empfang
+  uint64_t gv = 52500000ULL | 13400000ULL << 27 | 1ULL << 63;
+  for (int i = 0; i < 8; i++) gp[i] = gv >> (8 * i);
+  canFrame(0x486, gp, 8);
+  const uint8_t gf[8] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x3F};
+  canFrame(0x486, gf, 8);
+  if (z.breite != 52500000 || z.laenge != 13400000) fehler("486");
   const uint8_t zv[8] = {0x00, 0x01, 0x08, 0, 0, 0, 0, 0}, tu[8] = {0x40, 0x60, 0, 0x5C, 0, 0, 0, 0x16};  // 19.12.: zu, Heckklappe auf
   canFrame(0x591, zv, 8);
   canFrame(0x470, tu, 8);

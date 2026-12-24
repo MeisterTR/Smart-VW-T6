@@ -17,7 +17,7 @@ extern const char webSeite[] asm("_binary_web_index_html_start");  // web/index.
 #define AP_SSID "Smart-VW-T6"
 #define HOSTNAME "smart-vw-t6"
 #define AP_PASS_STANDARD "smartvwt6"  // Hotspot beim ersten Start, steht in der README. Nach dem Einrichten im Web ändern.
-#define VERSION "0.7.1"
+#define VERSION "0.9"
 #define WEB_USER "t6"     // Benutzername, falls ein Web-Passwort gesetzt ist
 #define BUS_PORT 3333     // Bus-Zugang übers WLAN: mitschnitt.py socket://smart-vw-t6.local:3333
 #define BUS_FREI_MIN 60   // so lange gilt eine Freigabe im Web
@@ -151,16 +151,30 @@ static String zustandJson(bool web) {
   jZahl(o, "kw", z.kuehlwasser, 1);
   jZahl(o, "spannung", z.bordspannung, 1);
   jZahl(o, "aussen", z.aussen, 1);
+  bool zuend = zuendungAn();
+  jZahl(o, "motor", zuend ? z.motorWasser : NAN, 0);
+  jZahl(o, "oel", zuend ? z.oel : NAN, 0);
+  jTri(o, "licht", z.licht < 0 ? -1 : (z.licht & 0x03) != 0);
+  String warn;
+  for (int i = 0; i < WARNUNGEN; i++)
+    if (bitRead(z.warnungen, i)) warn += (warn.length() ? ", " : "") + String(WARNUNG[i]);
+  jText(o, "warnung", warn.c_str());
   jZahl(o, "tank", z.tank, 0);
   jZahl(o, "tankProzent", z.tank > z.tankGroesse ? 100 : z.tank * 100 / z.tankGroesse, 0);  // ohne Wert bleibt es NAN
   jZahl(o, "km", z.km ? z.km : NAN, 0);
+  const Verbrauch &v = z.verbrauch;
+  jZahl(o, "reichweite", v.reichweite < 0x3FFE ? v.reichweite : NAN, 0);
+  jZahl(o, "langzeit", v.langzeit < 0xFFE ? v.langzeit / 10.0f : NAN, 1);
+  jInt(o, "langzeitKm", v.langzeitKm);
+  jZahl(o, "seitReset", v.seitReset(), 1);
+  jInt(o, "seitResetKm", v.km - v.nullKm);
   jTri(o, "verriegelt", z.verriegelt);
   jTri(o, "offen", z.tueren < 0 ? -1 : (z.tueren & 0x6F) != 0);
   for (auto &t : TUER) jTri(o, t.id, z.tueren < 0 ? -1 : (z.tueren & t.bit) != 0);
   const char *fe[2] = {"fensterFahrer", "fensterBeifahrer"};  // Prozent offen, C1 = ganz offen
   for (int i = 0; i < 2; i++) jZahl(o, fe[i], z.fenster[i] < 0 ? NAN : min(100, z.fenster[i] * 100 / 0xC1), 0);
   jTri(o, "fensterOffen", z.fenster[0] < 0 || z.fenster[1] < 0 ? -1 : (z.fenster[0] | z.fenster[1]) > 0);
-  jBool(o, "zuendung", zuendungAn());
+  jBool(o, "zuendung", zuend);
   jBool(o, "brenner", z.brenner && z.heizBits & 0x01);
   jBool(o, "pumpe", z.pumpe);
   jBool(o, "geblaese", z.geblaese);
@@ -206,6 +220,7 @@ static String zustandJson(bool web) {
   jZahl(o, "sperre", z.heizSperreUnter, 1);
   jZahl(o, "wlanAus", z.wlanAusUnter, 1);
   jInt(o, "tankGroesse", z.tankGroesse);
+  jBool(o, "ortAn", z.ortAn);
   jBool(o, "zeitAn", z.zeit.an);
   jInt(o, "zeitTage", z.zeit.tage);
   char st[6];
@@ -224,14 +239,30 @@ static String zustandJson(bool web) {
 }
 
 // ---------- Einstellungen ----------
+static Verbrauch verbrauchAlt;  // so liegt er im NVS
+
+static void verbrauchSpeichern() {
+  verbrauchAlt = z.verbrauch;
+  prefs.putBytes("verbrauch", &verbrauchAlt, sizeof verbrauchAlt);
+}
+
+static void verbrauchNull() {
+  z.verbrauch.nullKm = z.verbrauch.km;
+  z.verbrauch.nullMl = z.verbrauch.ml;
+  verbrauchSpeichern();
+}
+
 static void zLaden() {
   z.laufzeitMin = constrain(prefs.getUShort("lauf", z.laufzeitMin), 10, 120);
   z.campStufe = constrain(prefs.getUChar("stufe", z.campStufe), 1, 5);
   z.heizSperreUnter = constrain(prefs.getFloat("sperre", z.heizSperreUnter), 11.0f, 12.5f);
   z.wlanAusUnter = constrain(prefs.getFloat("wlanaus", z.wlanAusUnter), 11.5f, 13.0f);
   z.tankGroesse = prefs.getUChar("tank", z.tankGroesse) == 80 ? 80 : 70;
+  z.ortAn = prefs.getBool("ort", z.ortAn);
   if (prefs.isKey("zeit")) prefs.getBytes("zeit", &z.zeit, sizeof z.zeit);  // sonst bleiben die Vorgaben
   z.zeit.tage &= 0x7F;
+  if (prefs.isKey("verbrauch")) prefs.getBytes("verbrauch", &z.verbrauch, sizeof z.verbrauch);
+  verbrauchAlt = z.verbrauch;
   z.zeit.min = min<uint16_t>(z.zeit.min, 1439);
   z.zeit.temp = constrain(z.zeit.temp, -20.0f, 15.0f);
 }
@@ -246,6 +277,11 @@ static void zSpeichern() {
   if (prefs.getFloat("sperre", 0) != z.heizSperreUnter) prefs.putFloat("sperre", z.heizSperreUnter);
   if (prefs.getFloat("wlanaus", 0) != z.wlanAusUnter) prefs.putFloat("wlanaus", z.wlanAusUnter);
   if (prefs.getUChar("tank", 0) != z.tankGroesse) prefs.putUChar("tank", z.tankGroesse);
+  static uint32_t tv = 0;  // Verbrauch: in Fahrt höchstens alle 5 min, nach Zündung aus gleich
+  if (memcmp(&z.verbrauch, &verbrauchAlt, sizeof verbrauchAlt) && (!zuendungAn() || millis() - tv > 300000)) {
+    tv = millis();
+    verbrauchSpeichern();
+  }
 }
 
 static String lies(const char *k, const char *std = "") {  // ohne isKey meldet Preferences jeden fehlenden Schlüssel auf USB
@@ -451,7 +487,8 @@ static String topic(const char *s) { return cfg.mqPrefix + "/" + s; }
 // Eine Entität für Home Assistant anmelden (MQTT-Discovery, Kurzschlüssel laut HA-Doku)
 static void disco(const char *komp, const char *oid, const char *name, const String &extra) {
   String t = cfg.mqDisco + "/" + komp + "/t6dachuhr_" + id + "/" + oid + "/config";
-  String st = strcmp(komp, "image") ? ",\"stat_t\":\"" + topic("state") + "\"" : String();  // das Bild hat keinen Zustand
+  bool ohne = !strcmp(komp, "image") || !strcmp(komp, "device_tracker");  // Bild und Standort haben eigene Topics
+  String st = ohne ? String() : ",\"stat_t\":\"" + topic("state") + "\"";
   String p = "{\"name\":\"" + String(name) + "\",\"uniq_id\":\"t6dachuhr_" + id + "_" + oid + "\"" + st +
              ",\"avty_t\":\"" + topic("status") + "\",\"dev\":{\"ids\":[\"t6dachuhr_" + id +
              "\"],\"name\":\"" NAME "\",\"mdl\":\"Seeed XIAO ESP32-C6\",\"mf\":\"Eigenbau\",\"sw\":\"" VERSION "\",\"cu\":\"http://" + WiFi.localIP().toString() +
@@ -459,7 +496,17 @@ static void disco(const char *komp, const char *oid, const char *name, const Str
   mqtt.publish(t.c_str(), p.c_str(), true);
 }
 
+static int32_t ortB = 0, ortL = 0;  // zuletzt gemeldete Position, 0 = noch keine
+
 static void discovery() {
+  // Standort: eigenes Topic. Ausgeschaltet werden Entität und letzte Position beim Broker gelöscht.
+  ortB = 0;
+  if (z.ortAn) {
+    disco("device_tracker", "standort", "Standort", "\"json_attributes_topic\":\"" + topic("ort") + "\",\"source_type\":\"gps\",\"ic\":\"mdi:van-passenger\"");
+  } else {
+    mqtt.publish((cfg.mqDisco + "/device_tracker/t6dachuhr_" + id + "/standort/config").c_str(), "", true);
+    mqtt.publish(topic("ort").c_str(), "", true);
+  }
   String an = "\"val_tpl\":\"{{ 'ON' if value_json.";
   String ende = " else 'OFF' }}\"";
   disco("switch", "heizung", "Standheizung", "\"cmd_t\":\"" + topic("heizung/set") + "\"," + an + "heizt" + ende + ",\"ic\":\"mdi:radiator\"");
@@ -471,9 +518,18 @@ static void discovery() {
   disco("sensor", "kuehlwasser", "Kühlwasser", "\"val_tpl\":\"{{ value_json.kw }}\",\"dev_cla\":\"temperature\",\"unit_of_meas\":\"°C\"" + m);
   disco("sensor", "bordspannung", "Bordspannung", "\"val_tpl\":\"{{ value_json.spannung }}\",\"dev_cla\":\"voltage\",\"unit_of_meas\":\"V\"" + m);
   disco("sensor", "aussen", "Außentemperatur", "\"val_tpl\":\"{{ value_json.aussen }}\",\"dev_cla\":\"temperature\",\"unit_of_meas\":\"°C\"" + m);
+  disco("sensor", "motor", "Motortemperatur", "\"val_tpl\":\"{{ value_json.motor }}\",\"dev_cla\":\"temperature\",\"unit_of_meas\":\"°C\"" + m);
+  disco("sensor", "oel", "Öltemperatur", "\"val_tpl\":\"{{ value_json.oel }}\",\"dev_cla\":\"temperature\",\"unit_of_meas\":\"°C\"" + m);
+  disco("sensor", "warnungen", "Warnungen", "\"val_tpl\":\"{{ value_json.warnung or 'keine' }}\",\"ic\":\"mdi:car-light-alert\"");
+  disco("binary_sensor", "warnung", "Warnung", "\"val_tpl\":\"{{ 'ON' if value_json.warnung else 'OFF' }}\",\"dev_cla\":\"problem\"");
   disco("sensor", "tank", "Tank", "\"val_tpl\":\"{{ value_json.tank }}\",\"dev_cla\":\"volume_storage\",\"unit_of_meas\":\"L\",\"ic\":\"mdi:gas-station\"" + m);
   disco("sensor", "tank_prozent", "Tankfüllstand", "\"val_tpl\":\"{{ value_json.tankProzent }}\",\"unit_of_meas\":\"%\",\"ic\":\"mdi:gas-station\"" + m);
   disco("sensor", "km", "Kilometerstand", "\"val_tpl\":\"{{ value_json.km }}\",\"dev_cla\":\"distance\",\"unit_of_meas\":\"km\",\"stat_cla\":\"total_increasing\",\"ic\":\"mdi:counter\"");
+  disco("sensor", "reichweite", "Reichweite", "\"val_tpl\":\"{{ value_json.reichweite }}\",\"dev_cla\":\"distance\",\"unit_of_meas\":\"km\",\"ic\":\"mdi:map-marker-distance\"" + m);
+  disco("sensor", "verbrauch_langzeit", "Verbrauch Langzeit", "\"val_tpl\":\"{{ value_json.langzeit }}\",\"unit_of_meas\":\"L/100 km\",\"ic\":\"mdi:fuel\"" + m);
+  disco("sensor", "verbrauch_reset", "Verbrauch seit Reset", "\"val_tpl\":\"{{ value_json.seitReset }}\",\"unit_of_meas\":\"L/100 km\",\"ic\":\"mdi:fuel\"" + m);
+  disco("sensor", "strecke_reset", "Strecke seit Reset", "\"val_tpl\":\"{{ value_json.seitResetKm }}\",\"dev_cla\":\"distance\",\"unit_of_meas\":\"km\",\"ic\":\"mdi:map-marker-path\"" + m);
+  disco("button", "verbrauch_null", "Verbrauch zurücksetzen", "\"cmd_t\":\"" + topic("verbrauch/set") + "\",\"ic\":\"mdi:restart\"");
   disco("sensor", "fenster_fahrer", "Fenster Fahrer", "\"val_tpl\":\"{{ value_json.fensterFahrer }}\",\"unit_of_meas\":\"%\",\"ic\":\"mdi:window-open-variant\"" + m);
   disco("sensor", "fenster_beifahrer", "Fenster Beifahrer", "\"val_tpl\":\"{{ value_json.fensterBeifahrer }}\",\"unit_of_meas\":\"%\",\"ic\":\"mdi:window-open-variant\"" + m);
   disco("sensor", "rest", "Restlaufzeit", "\"val_tpl\":\"{{ value_json.rest }}\",\"dev_cla\":\"duration\",\"unit_of_meas\":\"min\"");
@@ -488,6 +544,7 @@ static void discovery() {
     return "\"val_tpl\":\"{{ none if value_json." + String(k) + " is none else ('" + wahr + "' if value_json." + k +
            " else '" + falsch + "') }}\"";
   };
+  disco("binary_sensor", "licht", "Licht", tri("licht", "ON", "OFF") + ",\"dev_cla\":\"light\"");
   disco("binary_sensor", "schloss", "Schloss", tri("verriegelt", "OFF", "ON") + ",\"dev_cla\":\"lock\"");
   disco("binary_sensor", "fenster", "Fenster", tri("fensterOffen", "ON", "OFF") + ",\"dev_cla\":\"window\"");
   disco("binary_sensor", "tueren", "Türen", tri("offen", "ON", "OFF") + ",\"dev_cla\":\"door\"");
@@ -509,6 +566,7 @@ static void mqttEmpfang(char *t, byte *p, unsigned int n) {
   else if (was == "camping/set" && (ein || z.camp != CAMP_AUS)) befehl_camping(ein);  // AUS nur, wenn Camping läuft
   else if (was == "stufe/set") z.campStufe = constrain(atoi(v), 1, 5);
   else if (was == "laufzeit/set") z.laufzeitMin = constrain(atoi(v), 10, 120);
+  else if (was == "verbrauch/set" && !strcmp(v, "PRESS")) verbrauchNull();
   mqttStand = "";  // neuen Stand gleich schicken
 }
 
@@ -549,6 +607,13 @@ static void mqttSchritt() {
   String s = zustandJson(false);
   if (s != mqttStand || millis() - mqttGesendet > 60000) {
     if (mqtt.publish(topic("state").c_str(), s.c_str(), true)) mqttStand = s, mqttGesendet = millis();
+  }
+  // Standort nur neu melden, wenn der Bulli gut 30 m weiter steht: das GPS schwankt auch im Stand
+  if (z.ortAn && z.breite && (!ortB || abs(z.breite - ortB) > 300 || abs(z.laenge - ortL) > 500)) {
+    int32_t br = z.breite, la = z.laenge;
+    char o[80];
+    snprintf(o, sizeof o, "{\"latitude\":%.5f,\"longitude\":%.5f,\"gps_accuracy\":25}", br / 1e6, la / 1e6);
+    if (mqtt.publish(topic("ort").c_str(), o, true)) ortB = br, ortL = la;
   }
   String b = bulliSvg(), tb = topic("bild");  // ~2 KB, gestreamt statt über den 1,3-KB-Puffer
   if (b != bildStand && mqtt.beginPublish(tb.c_str(), b.length(), true)) {
@@ -604,6 +669,14 @@ static void webBefehl() {
   else if (a == "tank") {
     if (w != "70" && w != "80") return fehler("Tankgröße: 70 oder 80");
     z.tankGroesse = w.toInt();
+  } else if (a == "ort") {
+    if (w != "0" && w != "1") return fehler("Standort: 0 oder 1");
+    z.ortAn = w == "1";
+    prefs.putBool("ort", z.ortAn);
+    mqttNeu = true;  // neu anmelden, damit HA die Entität bekommt oder verliert
+  } else if (a == "verbrauch") {
+    if (w != "0") return fehler("Nur 0 = zurücksetzen");
+    verbrauchNull();
   } else if (a == "zeit") {
     String s = server.arg("start");
     if (s.length() != 5 || s[2] != ':') return fehler("Startzeit fehlt");

@@ -119,13 +119,14 @@ Ein Mitschnitt verrät mehr, als man denkt:
 | ID | Inhalt |
 |---|---|
 | `0x65F` | **Fahrgestellnummer** im Klartext, verteilt auf mehrere Nachrichten |
+| `0x484`, `0x485`, `0x486` | **GPS-Standort** und Uhrzeit, bei Autos mit Navi auch ohne Zündung |
 | `0x629`, `0x65D` | Kilometerstand |
 | `0x66C`, `0x66F`, `0x67C`, `0x67D`, `0x6DA`, `0x6DB` | Texte vom Radio, zum Beispiel Sender und Titel |
 | `0x5A1` | Datum und Uhrzeit |
 | `0x7xx` | Diagnose-Antworten, je nach Anfrage mit Serien- oder Fahrgestellnummer |
 
-Fahrgestellnummer, Radio-Texte und Diagnose vor dem Hochladen entfernen:
+Fahrgestellnummer, Standort, Radio-Texte und Diagnose vor dem Hochladen entfernen:
 
 ```powershell
-Get-Content log.csv | Where-Object { $_ -notmatch ',00000(65F|66C|66F|67C|67D|6DA|6DB|7..),' } | Set-Content log_teilen.csv
+Get-Content log.csv | Where-Object { $_ -notmatch ',00000(65F|48[4-6]|66C|66F|67C|67D|6DA|6DB|7..),' } | Set-Content log_teilen.csv
 ```

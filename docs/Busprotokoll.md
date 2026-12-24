@@ -57,7 +57,7 @@ Pin 4, 5, 6 und 11 gehen laut Forum nur bei einer Luftstandheizung zum Heizgerä
 | [`0x3E5`](#0x3e5-status-der-heizung) | 200 ms | 8 | Status der Heizung, Kühlwasser, Leistung | ✅ |
 | [`0x3E1`](#0x3e1-status-der-climatronic) | 100 ms | 8 | Status der Climatronic, Gebläse-Sollwert | ✅ |
 | [`0x3E3`](#0x3e3-programmstatus) | 800 ms | 8 | Programmstatus der Climatronic | 🟡 |
-| [`0x470`](#0x470-offene-türen) | 50 ms | 8 | Offene Türen, Ladekontrolle, Dimmung | ✅ |
+| [`0x470`](#0x470-offene-türen) | 50 ms | 8 | Offene Türen, Ladekontrolle, Blinker, Dimmung | ✅ |
 | [`0x591`](#0x591-schloss) | 200 ms | 8 | Schloss | ✅ |
 | [`0x381` / `0x3B5`](#0x381-und-0x3b5-fenster) | 100 ms | 6 | Fenster Fahrer / Beifahrer | ✅ |
 | [`0x64F`](#0x64f-sammelstatus) | 500 ms | 8 | Schloss und Fenster gesammelt | ✅ |
@@ -66,12 +66,15 @@ Pin 4, 5, 6 und 11 gehen laut Forum nur bei einer Luftstandheizung zum Heizgerä
 | `0x635` | 200 ms | 3 | Innenlicht, D3 = Helligkeit | 🟡 |
 | [`0x575`](#0x575-klemmenstatus) | 200 ms | 4 | Klemmenstatus (Zündung) | ✅ |
 | [`0x571`](#weitere-werte) | 500 ms | 6 | Bordspannung | ✅ |
-| [`0x531`](#weitere-werte) | 50 ms | 4 | Klemmenstatus mit Zähler und Prüfsumme | 🟡 |
+| [`0x531`](#weitere-werte) | 50 ms | 4 | Licht, mit Zähler und Prüfsumme | ✅ |
 | [`0x35B`](#weitere-werte) | 100 ms | 8 | Motordrehzahl, Motor-Kühlmittel | ✅ |
-| [`0x320`](#weitere-werte) | 200 ms | 8 | Tankinhalt | ✅ |
+| [`0x555`](#weitere-werte) | 100 ms | 8 | Motoröl-Temperatur | ✅ |
+| [`0x320`](#kontrollleuchten) | 200 ms | 8 | Tankinhalt, Kontrollleuchten | ✅ |
+| [`0x484`–`0x486`](#gps) | 200 ms | 8 | GPS-Position, Uhrzeit, Höhe | ✅ |
 | [`0x621`](#weitere-werte) | 100 ms | 8 | Tankinhalt, gleicher Wert | ✅ |
 | [`0x527`](#weitere-werte) | 200 ms | 8 | Außentemperatur | ✅ |
-| [`0x629`](#weitere-werte) | 1 s | 8 | Kilometerstand | ✅ |
+| [`0x629`](#bordcomputer) | 1 s | 8 | Kilometerstand, Reichweite, Momentanverbrauch | ✅ |
+| [`0x62B` / `0x62D`](#bordcomputer) | 1 s | 8 | Verbrauch, Strecke und Fahrzeit seit Start / Langzeit | ✅ |
 | [`0x65D`](#weitere-werte) | 1 s | 8 | Kilometerstand | ✅ |
 | [`0x65F`](#weitere-werte) | 200 ms | 8 | Fahrgestellnummer | ✅ |
 | [`0x5A1`](#datum-und-uhrzeit) | 1 s | 8 | Datum und Uhrzeit | ✅ |
@@ -333,6 +336,70 @@ Kurze Meldung des Bordnetzsteuergeräts. Nachsenden bewirkt nichts. ✅
 
 Beim Einschalten läuft D1 `03` → `83` → `87`, beim Ausschalten `87` → `85` → `81` → `01`. Die Firmware wertet `D1 & 0x86` als Zündung an.
 
+### Bordcomputer
+
+Das Kombi schickt seine Werte jede Sekunde, sobald der Bus wach ist, auch ohne Zündung. Am 19.12. standen im Kombi 390 km und 9,6 l/100 km, genau das kam auch auf dem Bus.
+
+| ID | Bytes | Inhalt | Umrechnung | Sicher |
+|---|---|---|---|---|
+| `0x629` | D1, D2 | Momentanverbrauch im Stand | `((D1 + D2 · 256) & 0xFFF) / 10` l/h, im Leerlauf 0,6 bis 1,6, im Mittel 1,0. In Fahrt ungeprüft, dort vermutlich l/100 km. | 🟡 |
+| | D3, D4 | **Reichweite** | `(D3 + D4 · 256) & 0x3FFF` km, in 10er-Schritten | ✅ |
+| | D5–D7 | Kilometerstand | `D5 + D6 · 256 + (D7 & 0x0F) · 65536` | ✅ |
+| `0x62B` | alle | Bordcomputer **seit Start** | siehe unten | ✅ |
+| `0x62D` | alle | Bordcomputer **Langzeit** | siehe unten | ✅ |
+
+`0x62B` und `0x62D` sind gleich aufgebaut:
+
+| Bytes | Inhalt | Umrechnung |
+|---|---|---|
+| D1, D2 | Durchschnittsverbrauch | `((D1 + D2 · 256) & 0xFFF) / 10` l/100 km |
+| D3, D4 | Strecke | `(D3 + D4 · 256) & 0x3FFF` km |
+| D5, D6 | Fahrzeit | `(D5 + D6 · 256) & 0x3FFF` min |
+| D7, D8 | Durchschnittstempo | `(D7 + D8 · 256) & 0x3FFF` km/h |
+
+Beispiel: `62D 60 10 6A 41 A7 02 20 40` = 9,6 l/100 km, 362 km, 679 min, 32 km/h.
+
+- **Ungültig** ist alles ab `0xFFE` (Verbrauch) oder `0x3FFE` (Rest), etwa vor dem ersten Kilometer und in den ersten 2 s nach Zündung an. ✅
+- **Kraftstoff einer Fahrt:** Verbrauch in 0,1 l/100 km mal Strecke in km ergibt direkt Milliliter. Der Leerlauf ist drin: 12 min im Stand hoben den Schnitt nach 9 km von 10,2 auf 12,3 l/100 km. ✅
+- **„Seit Start“** beginnt nach längerem Stand neu. Nach 44 min lief die Fahrt weiter, nach 7 h nicht mehr. ✅
+- **„Langzeit“** löscht das Auto selbst, vermutlich nach 100 h Fahrzeit. In den Mitschnitten stand der Zähler zuletzt bei 98 h, drei Tage später bei 6 h. 🟡
+- Die oberen Bits enthalten wohl die Einheit. Mitgeschnitten wurde nur mit km und l/100 km. ❓
+
+### Kontrollleuchten
+
+Die Namen stammen aus `vw_pq.dbc` (`Kombi_1` und `BSG_Kombi`). ✅ heißt: passt am Auto zu Zündung und Motorstart. 🟡 heißt: Das Bit war in 48 Mitschnitten nie gesetzt.
+
+| ID | Bit | Leuchte | Sicher |
+|---|---|---|---|
+| `0x320` | D1 Bit 7 | Vorglühen: 2,2 s bei 4 °C, 0,8 s bei warmem Motor | ✅ |
+| | D1 Bit 6, D3 Bit 7 | Tankwarnung | 🟡 |
+| | D1 Bit 5 | Motor zu heiß (Vorwarnung) | 🟡 |
+| | D1 Bit 4 | Kühlmittelmangel | 🟡 |
+| | D1 Bit 3 | Öldruckwarnung | 🟡 |
+| | D1 Bit 2 | „Öldruck“, **keine Warnung**: nach einem Kaltstart gut 2 min gesetzt, bei warmem Motor 4 s. Vermutlich der Öldruckschalter. | 🟡 |
+| | D1 Bit 1 | Fehler Tankgeber, nur in der ersten Sekunde nach Zündung an | 🟡 |
+| `0x470` | D1 Bit 7 | Ladekontrolle: an ab Zündung, aus sobald der Motor läuft | ✅ |
+| | D1 Bit 3 | Warnblinken | 🟡 |
+| | D1 Bit 0 / 1 | Blinker links / rechts. Beim Ab- und Aufschließen beide zusammen. | ✅ |
+| | D2 Bit 4 | Motorhaube offen | 🟡 |
+| | D2 Bit 7 | Unterspannung | 🟡 |
+
+### GPS
+
+Kommt vom Navi, sobald der Bus wach ist, auch ohne Zündung. Beide Nachrichten sind eine 64-Bit-Zahl, D1 zuerst.
+
+| ID | Bits | Inhalt | Umrechnung | Sicher |
+|---|---|---|---|---|
+| `0x486` | 0–26 | Breite | `/ 1.000.000` ° | ✅ |
+| | 27–54 | Länge | `/ 1.000.000` ° | ✅ |
+| | 55 / 56 | Süd / West | hier immer 0, wie `NavPos_01` bei neueren VW | 🟡 |
+| | 63 | Empfang | nur mit 1 verwenden, ohne Empfang stehen oft nur Einsen im Frame | ✅ |
+| `0x485` | D5–D8 | Uhrzeit | Unix-Zeit (UTC), 0 bis 3 s neben der PC-Uhr | ✅ |
+| | D1 / D2 | Satelliten genutzt / sichtbar | | 🟡 |
+| | D3, D4 | Höhe | `((D3 + D4 · 256) >> 4) − 500` m | 🟡 |
+
+**Mitschnitte enthalten damit den Standort.** Vor dem Teilen entfernen, siehe [Vor dem Teilen](../mitschnitt/README.md#vor-dem-teilen).
+
 ### Weitere Werte
 
 | ID | Bytes | Inhalt | Umrechnung | Sicher |
@@ -340,16 +407,19 @@ Beim Einschalten läuft D1 `03` → `83` → `87`, beim Ausschalten `87` → `85
 | `0x571` | D1 | Bordspannung | `(D1 / 2 + 50) / 10` V. Bei laufendem Motor 14,3 bis 14,9 V | ✅ |
 | `0x35B` | D2, D3 | Motordrehzahl | `(D2 + D3 · 256) / 4` 1/min. Im Leerlauf 830, sonst 0 | ✅ |
 | | D4 | Motor-Kühlmittel | `D4 · 0,75 − 48` °C. Weicht vom Fühler der Standheizung (`3E5` D6) ab, solange nur die Heizung läuft. | ✅ |
+| `0x555` | D8 | Motoröl-Temperatur | `D8 − 60` °C, nur bei Zündung an, sonst `00` oder `01`. Beim Kaltstart gleich wie Kühlmittel und Außenluft (4 °C). | ✅ |
 | `0x320` | D3 | Tankinhalt | `D3 & 0x7F` Liter, nur bei Zündung an, sonst `00` | ✅ |
 | `0x621` | D4 | Tankinhalt | `D4 & 0x7F` Liter, gleicher Wert | ✅ |
 | `0x527` | D6 | Außentemperatur wie im Kombi | `D6 · 0,5 − 50` °C, auch bei Zündung aus | ✅ |
 | | D7 | Außentemperatur, meist bis 0,5 °C daneben | wie D6 | 🟡 |
-| `0x629` | D5–D7 | Kilometerstand | `D5 + D6 · 256 + (D7 & 0x0F) · 65536` | ✅ |
-| `0x65D` | D2–D4 | Kilometerstand | gleiche Rechnung, zeitweise `00 00` | ✅ |
+| `0x65D` | D2–D4 | Kilometerstand | wie [`0x629`](#bordcomputer) D5–D7, zeitweise `00 00` | ✅ |
 | `0x65F` | D1, D2–D8 | Fahrgestellnummer | D1 = Teil 0 bis 2, ASCII. Teil 0 enthält nur in D6–D8 Zeichen, Teil 1 und 2 je sieben. | ✅ |
-| `0x531` | D1 | Klemmenstatus | `00` ohne Schlüssel, `C1` mit Schlüssel | 🟡 |
+| `0x531` | D1 | Licht | Bit 0 Standlicht, Bit 1 Abblendlicht. `03` Abblendlicht an, `C1` Standlicht bei Zündung aus und steckendem Schlüssel, `01` Leaving Home (15 s nach dem Aufschließen) | ✅ |
+| | D2 | Blinker und Tagfahrlicht | `33` / `13` beide Blinker beim Ab- und Aufschließen, Bit 7 vermutlich Tagfahrlicht | 🟡 |
 | | D3 | Zähler im oberen Halbbyte | +1 pro Frame, damit lassen sich verlorene Frames zählen | ✅ |
 | | D4 | Prüfsumme | D1 XOR D2 XOR D3 | ✅ |
+| `0x658` | D6 | Bordspannung | wie `0x571` D1 | ✅ |
+| | D1 | vermutlich Batteriezustand | oberes Halbbyte `6` = gut, fällt unter Last bis `0` | 🟡 |
 | `0x151` | D3 / D4 | Zähler / Prüfsumme | wie bei `0x531`, Inhalt offen | ✅ |
 | `0x2C1` | D5 | vermutlich Schlüssel | `22` an, `02` aus | 🟡 |
 | `0x635` | D3 | Innenlicht | Helligkeit `00` bis `08`, mit Rampe | 🟡 |
@@ -466,11 +536,10 @@ Diese IDs sind regelmäßig da, aber nicht entschlüsselt. Wer etwas herausfinde
 | `0x3DA`, `0x3EA` | bei Bedarf | 8 | sieht nach Transportprotokoll aus, vielleicht das hintere Bedienteil |
 | `0x457` | 100 ms | 3 | |
 | `0x481` | 1 s | 2 | |
-| `0x484`, `0x485`, `0x486` | 200 ms | 8 | |
 | `0x497` | 100 ms | 8 | |
 | `0x4B9`, `0x4BD` | 100 ms | 6 | |
 | `0x550` | 200 ms | 8 | |
-| `0x555`, `0x58C` | 100 ms | 8 | |
+| `0x58C` | 100 ms | 8 | |
 | `0x595` | 100 ms | 3 | |
 | `0x5A3` | 1 s | 8 | |
 | `0x5B5` | 200 ms | 8 | enthält einen Zähler |
@@ -478,12 +547,11 @@ Diese IDs sind regelmäßig da, aber nicht entschlüsselt. Wer etwas herausfinde
 | `0x5D1`, `0x5E1` | 200 ms | 2 / 7 | |
 | `0x5F5`, `0x653`, `0x655` | 500 ms | 8 / 4 / 8 | |
 | `0x604`, `0x60E`, `0x661`, `0x665`, `0x666` | 1 s | 8 / 2 / 8 / 7 / 2 | |
-| `0x62B`, `0x62D` | 1 s | 8 | D5 zählt im Minutentakt, vielleicht Betriebszeit |
-| `0x651`, `0x658` | 100 ms | 8 | |
+| `0x651` | 100 ms | 8 | |
 | `0x66C`, `0x66F`, `0x672`, `0x678`, `0x67A`, `0x67C`, `0x67D`, `0x6DA`, `0x6DB` | bei Bedarf | 2–8 | Radio und Anzeigen (BAP), teils Klartext wie Sendernamen |
 
 ## Quellen
 
-- Eigene Mitschnitte und Versuche. Sie sind nicht veröffentlicht, weil sie die Fahrgestellnummer enthalten.
+- Eigene Mitschnitte und Versuche. Sie sind nicht veröffentlicht, weil sie die Fahrgestellnummer und den Standort enthalten.
 - [opendbc](https://github.com/commaai/opendbc): `vw_pq.dbc` passt für `0x320` und `0x470`, `vw_mqb.dbc` diente als Muster für `0x3E5`.
 - Steckerbelegung und Heizungsaufbau: [tx-board](https://tx-board.de/threads/fernbedienungen-fuer-wasserstandheizung-nachruesten.105620/), [t6forum](https://www.t6forum.com/threads/webasto-thermo-top-evo-please-help-me-set-it-up.63290/).

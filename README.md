@@ -2,7 +2,7 @@
 
 <img src="logo.svg" width="160" alt="Logo: Umriss eines VW T6 mit Flamme">
 
-Kleines WLAN-Gateway für den Komfort-CAN eines VW T6 Multivan. Es steuert die Standheizung, hält im Campingmodus das Gebläse leise und meldet den Fahrzeugzustand (Türen, Fenster, Schloss, Tank, Kilometerstand, Temperaturen, Bordspannung) an eine Weboberfläche und per MQTT an Home Assistant.
+Kleines WLAN-Gateway für den Komfort-CAN eines VW T6 Multivan. Es steuert die Standheizung, hält im Campingmodus das Gebläse leise und meldet den Fahrzeugzustand (Türen, Fenster, Schloss, Tank, Reichweite, Verbrauch, Kilometerstand, Temperaturen, Bordspannung) an eine Weboberfläche und per MQTT an Home Assistant.
 
 Hardware: ein Seeed XIAO ESP32-C6 und ein CAN-Transceiver, versteckt hinter der Verkleidung am Stecker der Standheizungs-Dachuhr. Die originale Dachuhr bleibt drin.
 
@@ -23,7 +23,7 @@ Hardware: ein Seeed XIAO ESP32-C6 und ein CAN-Transceiver, versteckt hinter der 
 
 <p>
 <img src="docs/heizung.png" width="260" alt="Seite Heizung: Standheizung heizt, noch 18 von 30 Minuten, darunter Camping mit Gebläsestufe">
-<img src="docs/fahrzeug.png" width="260" alt="Seite Fahrzeug: Draufsicht mit offener Schiebetür rechts, Fahrerfenster 24 % offen, aufgeschlossen, darunter Kilometerstand, Tank, Temperaturen und Bordspannung">
+<img src="docs/fahrzeug.png" width="260" alt="Seite Fahrzeug: Draufsicht mit offener Schiebetür rechts, Fahrerfenster 24 % offen, aufgeschlossen, darunter Kilometerstand, Tank, Reichweite, Verbrauch, Temperaturen, Bordspannung und Licht">
 </p>
 <img src="docs/desktop.png" width="800" alt="Seite Fahrzeug im breiten Browserfenster">
 
@@ -34,7 +34,16 @@ Die Bilder sind mit Testframes am Schreibtisch entstanden (Build-Flag `DEMO`, si
 - **Standheizung:** Heizen und Aus per kurzem `0x5D3`-Schub wie die Dachuhr. Danach übernimmt die angesteckte Dachuhr. Eine eigene Laufzeit (10–120 min) gilt als harte Grenze, darunter liegt eine Heizsperre bei niedriger Bordspannung. Ist der letzte Spannungswert älter als 1 min, weckt das Gerät vor dem Start den Bus mit einem TesterPresent an die Climatronic. Wird ein Aus nicht bestätigt, versucht es das Gerät bis zu fünfmal im Abstand von 1 min erneut.
 - **Zeitsteuerung:** Start an gewählten Wochentagen zu einer festen Uhrzeit, mit der eingestellten Laufzeit. Mit Temperaturcheck nur, wenn es draußen kälter ist als die Grenze (Standard 6 °C). Dafür weckt das Gerät zur Startzeit den Bus mit einem einzelnen `0x5D3 00 00` (wie beim Ausschalten) und wartet bis zu 10 s auf die Außentemperatur `0x527`. Kommt keine, heizt es trotzdem. Bei Zündung an oder laufender Heizung passiert nichts. Ab Werk aus.
 - **Camping:** Die Heizung läuft, das Gebläse bleibt über den Diagnose-Stellgliedtest `0165` der Climatronic (`0x746` → `0x7B0`) auf Stufe 1–5. Die Vorgabe wird alle 110 s erneuert. Camping endet bei Laufzeit-Ende, Unterspannung, echter Zündung oder wenn die Heizung von außen ausgeht.
-- **Status:** Türen, Heckklappe, Fenster in %, Schloss, Tank in Litern und Prozent (Tankgröße im Setup: 70 l Serie oder 80 l, siehe [Welcher Tank ist drin?](#welcher-tank-ist-drin)), Kilometerstand, Kühlwasser, Außentemperatur, Bordspannung, Zündung, Brenner, Pumpe und Gebläse.
+- **Status:** Türen, Heckklappe, Fenster in %, Schloss, Tank in Litern und Prozent (Tankgröße im Setup: 70 l Serie oder 80 l, siehe [Welcher Tank ist drin?](#welcher-tank-ist-drin)), Kilometerstand, Kühlwasser, Außentemperatur, Bordspannung, Licht, Zündung, Brenner, Pumpe und Gebläse. Bei Zündung an auch Motor- und Öltemperatur.
+- **Reichweite und Verbrauch:** Alle Werte liegen im Speicher des Geräts und bleiben nach Neustart, Update oder Stromausfall stehen.
+  - *Reichweite* und *Langzeitverbrauch* rechnet das Auto selbst, es sind die Werte aus dem Kombi. Die Reichweite kommt in 10-km-Schritten. Den Langzeitspeicher löscht das Auto nach etwa 100 Stunden Fahrzeit von allein.
+  - *Verbrauch seit Reset* zählt das Gerät aus den einzelnen Fahrten mit, auch der Kraftstoff im Stand zählt. Zurücksetzen geht auf der Seite Fahrzeug oder in Home Assistant. Nach einem Reset mitten in einer langen Fahrt springt der Wert auf den ersten Kilometern.
+  - Neue Werte kommen, sobald der Bus wach ist. Geprüft mit einem Kombi, das in km und l/100 km anzeigt.
+- **Warnungen** in der Weboberfläche und in Home Assistant:
+  - *Licht an ohne Zündung* nach 2 min und *Lichtmaschine lädt nicht*, wenn die Ladekontrolle bei laufendem Motor 10 s leuchtet. Beide Signale sind am Auto geprüft, der Fehlerfall selbst nicht.
+  - *Öldruck, Kühlmittel fehlt, Motor zu heiß, Tank fast leer* und *Bordspannung zu niedrig* tragen den Zusatz „ungeprüft“: Die Bits stammen aus einer VW-Beschreibung, die Leuchten haben am Testauto nie gebrannt. **Verlass dich nicht darauf, es zählt das Kombi.**
+  - Nach dem Abstellen bleibt der letzte Stand stehen, bis die Zündung wieder an ist oder das Gerät neu startet.
+- **Standort** (ab Werk aus): Bei Autos mit Navi steht die GPS-Position auf dem Bus. Unter **Setup → Einstellungen** freigegeben, geht sie per MQTT an Home Assistant. Das klappt nur, solange das Gerät im WLAN ist und den Broker erreicht. Unterwegs steht der Bulli in HA deshalb auf „nicht verfügbar“. Die Weboberfläche zeigt die Position nicht an.
 - **Draufsicht:** Der Bulli von oben als Bild. Offene Türen, Klappe und Fenster sind orange, das Schloss grün (zu) oder rot (auf). Das Bild gibt es in der Weboberfläche und als Bild-Entität in Home Assistant.
 - **Weboberfläche** mit drei Seiten (Heizung und Camping, Fahrzeug, Setup), auf dem Handy einspaltig. Sie läuft ohne Internet, auch im Hotspot.
 - **Home Assistant** per MQTT-Discovery, ohne Einrichtung in HA.
@@ -134,9 +143,11 @@ Per MQTT-Discovery erscheint das Gerät **„Smart VW T6“** mit:
 
 - **Schaltern:** Standheizung, „Camping (nur mit Landstrom)“
 - **Zahlen:** Gebläsestufe 1–5, Laufzeit 10–120 min
-- **Sensoren:** Kühlwasser, Bordspannung, Außentemperatur, Tank, Tankfüllstand in %, Kilometerstand, Restlaufzeit, Fenster Fahrer und Beifahrer in %, Heizungszustand, Camping-Zustand, letzte Meldung, WLAN-Signal in dBm (Diagnose, geglättet, neu erst ab 5 dB Unterschied), IP-Adresse (Diagnose)
-- **Binärsensoren:** Schloss, Türen gesamt und jede Tür einzeln, Fenster, Zündung, Brenner, Pumpe, Bus wach
+- **Sensoren:** Kühlwasser, Motortemperatur, Öltemperatur, Bordspannung, Außentemperatur, Warnungen als Text, Tank, Tankfüllstand in %, Reichweite, Verbrauch Langzeit, Verbrauch und Strecke seit Reset, Kilometerstand, Restlaufzeit, Fenster Fahrer und Beifahrer in %, Heizungszustand, Camping-Zustand, letzte Meldung, WLAN-Signal in dBm (Diagnose, geglättet, neu erst ab 5 dB Unterschied), IP-Adresse (Diagnose)
+- **Binärsensoren:** Schloss, Türen gesamt und jede Tür einzeln, Fenster, Licht, Warnung, Zündung, Brenner, Pumpe, Bus wach
+- **Taste:** Verbrauch zurücksetzen
 - **Bild:** Draufsicht (SVG)
+- **Standort**, falls im Setup freigegeben (`device_tracker`). Ausschalten löscht Entität und letzte Position beim Broker.
 
 Auf der Geräteseite führt der Link „Besuchen“ direkt zur Weboberfläche.
 
@@ -145,7 +156,7 @@ Topics (Präfix einstellbar, Standard `smartvwt6`):
 - Zustand als JSON auf `smartvwt6/state`, bei Änderung höchstens 1× pro Sekunde, sonst jede Minute.
 - Verfügbarkeit auf `smartvwt6/status` (Last Will).
 - Draufsicht auf `smartvwt6/bild`.
-- Befehle auf `smartvwt6/<heizung|camping|stufe|laufzeit>/set`.
+- Befehle auf `smartvwt6/<heizung|camping|stufe|laufzeit>/set`, `PRESS` auf `smartvwt6/verbrauch/set` setzt den Verbrauch zurück.
 
 ## Bus über WLAN
 
@@ -170,7 +181,7 @@ python mitschnitt.py socket://smart-vw-t6.local:3333
 | Aufruf | Zweck |
 |---|---|
 | `GET /api/zustand` | Zustand als JSON |
-| `POST /api/befehl` | `aktion` = `heizen`, `aus`, `camping` (nur mit `landstrom=1`), `stufe`, `laufzeit`, `sperre`, `wlanaus`, `tank` (`wert` 70/80), `bus` (`wert` 1/0), `zeit` (`an` 1/0, `tage` Bitmaske Mo = 1 … So = 64, `start` HH:MM, `tempAn` 1/0, `temp` °C) |
+| `POST /api/befehl` | `aktion` = `heizen`, `aus`, `camping` (nur mit `landstrom=1`), `stufe`, `laufzeit`, `sperre`, `wlanaus`, `tank` (`wert` 70/80), `verbrauch` (`wert` 0 = zurücksetzen), `ort` (`wert` 1/0, Standort an HA), `bus` (`wert` 1/0), `zeit` (`an` 1/0, `tage` Bitmaske Mo = 1 … So = 64, `start` HH:MM, `tempAn` 1/0, `temp` °C) |
 | `GET`/`POST /api/einstellungen` | WLAN, MQTT, Passwörter. Gespeicherte Passwörter verlassen das Gerät nie. |
 | `GET /api/wlan` | Netzsuche |
 | `GET /api/bulli.svg` | Draufsicht |
