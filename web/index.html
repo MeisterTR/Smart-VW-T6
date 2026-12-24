@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0D1117">
+<title>Smart VW T6</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%23181E27'/><g transform='translate(4 14) scale(.875)'><g fill='none' stroke='%23FF7A2F' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'><path d='M4 30.5Q2.2 30 2 28.6L2 26.5 2.9 23Q3.4 20.9 4.6 20.5L11.9 17.8 20.6 11.4Q22.4 10.1 23.6 10.1L58.1 10.1Q59 10.1 59.2 11L60.8 17.6 60.9 26.8 61.9 27.4 62 29.2Q61.8 30 58.2 30.6L54.8 30.6A5.1 5.1 0 1 0 44.8 30.6L18.1 30.6A5.1 5.1 0 1 0 8.1 30.6Z'/><circle cx='13.1' cy='29.8' r='4.2'/><circle cx='49.8' cy='29.8' r='4.2'/></g><path fill='%23FF7A2F' transform='translate(24.4 13.7) scale(.5958)' d='M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z'/></g></svg>">
+<style>
+:root{--bg:#0D1117;--karte:#181E27;--karte2:#2A323E;--text:#E8ECF1;--grau:#8A94A3;--dunkel:#3A4350;--heiz:#FF7A2F;--heiz-d:#2A1305;--lueft:#3AB0FF;--lueft-d:#06243A;--gruen:#3DDC84;--gelb:#FFB020;--rot:#FF6B6B}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent;min-height:100dvh}
+.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+footer{text-align:center;padding-top:16px}
+header{position:sticky;top:0;z-index:5;background:rgba(13,17,23,.97);border-bottom:1px solid rgba(255,255,255,.07);padding:max(12px,env(safe-area-inset-top)) 16px 12px}
+.kopf,.pills,nav{max-width:1180px;margin:0 auto}
+.kopf{display:flex;align-items:center;justify-content:space-between}
+.titel{display:flex;gap:10px;align-items:center;font-weight:700;font-size:18px}
+.logo{width:40px;height:23px;color:var(--heiz);flex:none}
+#uhr{font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.pills{display:flex;gap:6px;margin-top:10px;overflow-x:auto;scrollbar-width:none}
+.pill{white-space:nowrap;display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--grau);background:var(--karte);border-radius:999px;padding:4px 9px}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--dunkel)}
+.pill.an i{background:var(--gruen)}.pill.warn i{background:var(--gelb)}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:grid;grid-template-columns:repeat(3,1fr);background:rgba(24,30,39,.92);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid rgba(255,255,255,.07);padding-bottom:env(safe-area-inset-bottom)}
+nav a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:62px;color:var(--grau);text-decoration:none;font-size:12px;font-weight:600;transition:color .2s}
+nav a .i{width:22px;height:22px}
+nav a[aria-current=page]{color:var(--text)}
+nav a[aria-current=page] .i{color:var(--heiz)}
+@media(hover:hover){nav a:hover{color:var(--text)}}
+@media(min-width:720px){
+  header{padding-bottom:0}
+  nav{position:static;display:flex;gap:4px;margin-top:8px;background:none;-webkit-backdrop-filter:none;backdrop-filter:none;border:0;padding:0}
+  nav a{flex-direction:row;gap:8px;min-height:44px;padding:0 14px;font-size:15px;border-bottom:2px solid transparent}
+  nav a .i{width:18px;height:18px}
+  nav a[aria-current=page]{border-color:var(--heiz)}
+}
+.banner{max-width:1180px;margin:10px auto 0;background:var(--gelb);color:#2A1D00;border-radius:10px;padding:8px 14px;font-weight:600;font-size:14px}
+main{max-width:1180px;margin:0 auto;padding:16px 16px calc(90px + env(safe-area-inset-bottom))}
+@media(min-width:720px){main{padding-bottom:32px}}
+.seite{display:grid;gap:16px;align-items:start;margin:0 auto}
+.seite[hidden]{display:none}
+.s520{max-width:520px}.s760{max-width:760px}
+.karte{background:var(--karte);border-radius:16px;padding:18px;scroll-margin-top:150px}
+.breit{grid-column:1/-1}
+h2{margin:0 0 14px;font-size:17px;display:flex;gap:10px;align-items:center}
+h2 .i{color:var(--grau)}
+.klein{font-size:13px;color:var(--grau)}
+p.klein{margin:-6px 0 12px}
+button{font:inherit;font-weight:600;min-height:48px;border:0;border-radius:12px;padding:0 16px;background:var(--karte2);color:var(--text);cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background-color .2s,color .2s,transform .12s,opacity .2s;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+@media(hover:hover){button:not(:disabled):hover{filter:brightness(1.15)}}
+button:not(:disabled):active{transform:scale(.97)}
+button:disabled{opacity:.5;cursor:progress}
+:focus-visible{outline:3px solid var(--text);outline-offset:2px}
+.gross{min-height:56px;font-size:17px;width:100%}
+.reihe2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.heiz .i{color:var(--heiz)}
+.heiz.aktiv{background:var(--heiz);color:var(--heiz-d)}.heiz.aktiv .i{color:var(--heiz-d)}
+.lueft{background:var(--lueft);color:var(--lueft-d)}
+.lueft.aktiv{background:var(--karte2);color:var(--lueft)}
+.gruen{background:var(--gruen);color:#06210F}
+.ringbox{position:relative;width:min(220px,66vw);aspect-ratio:1;margin:0 auto 18px}
+.ring{width:100%;height:100%;transform:rotate(-90deg)}
+.ring circle{fill:none;stroke-width:9}
+.spur{stroke:var(--karte2)}
+#bogen{stroke-linecap:round;stroke-dasharray:326.73;stroke-dashoffset:326.73;transition:stroke-dashoffset .6s ease,stroke .3s,opacity .3s}
+.ringtext{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+#ringZahl{font-size:52px;font-weight:700;line-height:1.05;font-variant-numeric:tabular-nums}
+#ringEinheit{color:var(--grau);font-size:14px}
+#zustand{margin-top:4px;font-size:17px}
+.stepper{display:flex;align-items:center;gap:8px;margin-top:12px;background:var(--bg);border-radius:12px;padding:6px 6px 6px 14px}
+.stepper span{flex:1;color:var(--grau)}
+.rund{width:48px;padding:0;font-size:24px;font-weight:500}
+output{min-width:76px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums}
+.stufen{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:6px 0 14px}
+.stufen button{font-size:18px}
+.stufen button[aria-pressed=true]{background:var(--lueft);color:var(--lueft-d)}
+.tage{grid-template-columns:repeat(7,1fr);gap:6px}
+.tage button{font-size:15px;padding:0}
+.tage button[aria-pressed=true]{background:var(--heiz);color:var(--heiz-d)}
+.feld{display:grid}
+.status{display:flex;justify-content:space-between;align-items:baseline;gap:4px 12px;flex-wrap:wrap;margin-top:12px;padding:12px 14px;background:var(--bg);border-radius:12px}
+.werte{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.wert.doppelt{grid-column:span 2}
+.wert{background:var(--bg);border-radius:12px;padding:12px 14px;display:grid;gap:2px}
+.wert .klein{display:flex;gap:6px;align-items:center}
+.wert .i{width:16px;height:16px}
+.wert b{font-size:24px;font-variant-numeric:tabular-nums}
+.bulli{display:block;width:100%;max-width:520px;margin:0 auto 6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{border-radius:999px;padding:6px 12px;font-size:14px;background:var(--bg);color:var(--grau);border:1px solid var(--karte2)}
+.chip.an{color:var(--gruen);border-color:rgba(61,220,132,.45)}
+summary{cursor:pointer;list-style:none;display:flex;align-items:center;justify-content:space-between;min-height:44px;border-radius:8px}
+summary::-webkit-details-marker{display:none}
+summary h2{margin:0}
+summary::after{content:"";width:9px;height:9px;margin-right:6px;border-right:2px solid var(--grau);border-bottom:2px solid var(--grau);transform:rotate(45deg);transition:transform .2s}
+details[open] summary::after{transform:rotate(-135deg)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:12px 0 0;font-size:14px}
+dt{color:var(--grau)}dd{margin:0;font-family:ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+.einst{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+fieldset{border:0;margin:0;padding:16px;background:var(--bg);border-radius:12px;display:grid;gap:4px;align-content:start;min-width:0}
+legend{float:left;width:100%;padding:0;font-weight:700;margin-bottom:4px}
+label{font-size:14px;color:var(--grau);margin-top:8px}
+input:not([type=checkbox]):not([type=range]),select{font:inherit;font-size:16px;min-height:48px;width:100%;padding:0 14px;border-radius:10px;border:1px solid var(--dunkel);background:var(--karte);color:var(--text);transition:border-color .2s}
+input:focus,select:focus{border-color:var(--lueft)}
+input:user-invalid{border-color:var(--rot)}
+input[type=range]{width:100%;min-height:44px;accent-color:var(--heiz);cursor:pointer}
+.zeile{display:flex;gap:8px}
+.netze{display:grid;gap:6px;margin-top:6px}
+.netz{justify-content:space-between;background:var(--karte);font-weight:500;min-height:44px}
+.netz span{color:var(--grau);font-size:13px;font-weight:400}
+.hilfe{font-size:13px;color:var(--grau);margin:2px 0 0}
+.meldung{font-size:14px;margin:6px 0 0}
+.meldung:empty{display:none}
+.meldung.ok{color:var(--gruen)}.meldung.fehler{color:var(--rot)}
+.schalter{display:flex;align-items:center;gap:10px;min-height:44px;color:var(--text);font-size:16px;cursor:pointer}
+.schalter input{width:22px;height:22px;accent-color:var(--gruen);cursor:pointer}
+fieldset .gross{margin-top:12px}
+#toast{position:fixed;left:50%;bottom:calc(76px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:10px;align-items:center;width:max-content;max-width:min(92vw,480px);background:var(--karte2);border-left:4px solid var(--gelb);border-radius:12px;padding:14px 18px;box-shadow:0 10px 30px rgba(0,0,0,.5);z-index:10;animation:rein .25s ease-out}
+#toast .i{color:var(--gelb)}
+#toast[hidden]{display:none}
+@media(min-width:720px){#toast{bottom:20px}}
+@keyframes rein{from{opacity:0;transform:translate(-50%,12px)}}
+dialog{border:0;border-radius:18px;background:var(--karte);color:var(--text);padding:24px;width:min(92vw,420px)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog .i{width:40px;height:40px;color:var(--gelb)}
+dialog h3{margin:10px 0 6px;font-size:20px}
+dialog p{color:var(--grau);margin:0 0 20px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="flamme" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.07-2.14-.22-4.05 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.15.43-2.29 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></symbol>
+<symbol id="logo" viewBox="0 0 64 36"><g fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 30.5Q2.2 30 2 28.6L2 26.5 2.9 23Q3.4 20.9 4.6 20.5L11.9 17.8 20.6 11.4Q22.4 10.1 23.6 10.1L58.1 10.1Q59 10.1 59.2 11L60.8 17.6 60.9 26.8 61.9 27.4 62 29.2Q61.8 30 58.2 30.6L54.8 30.6A5.1 5.1 0 1 0 44.8 30.6L18.1 30.6A5.1 5.1 0 1 0 8.1 30.6Z"/><circle cx="13.1" cy="29.8" r="4.2"/><circle cx="49.8" cy="29.8" r="4.2"/></g><use href="#flamme" x="24.4" y="13.7" width="14.3" height="14.3" fill="currentColor"/></symbol>
+<symbol id="power" viewBox="0 0 24 24"><path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
+<symbol id="wecker" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M5 3 2 6M22 6l-3-3"/></symbol>
+<symbol id="mond" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></symbol>
+<symbol id="wind" viewBox="0 0 24 24"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2M9.6 4.6A2 2 0 1 1 11 8H2M12.6 19.4A2 2 0 1 0 14 16H2"/></symbol>
+<symbol id="thermo" viewBox="0 0 24 24"><path d="M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0Z"/></symbol>
+<symbol id="blitz" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></symbol>
+<symbol id="tank" viewBox="0 0 24 24"><path d="M3 22h12M4 9h10M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 4 0V9.83a2 2 0 0 0-.59-1.42L18 5"/></symbol>
+<symbol id="auto" viewBox="0 0 24 24"><path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2M7 17h8"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></symbol>
+<symbol id="regler" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+<symbol id="tacho" viewBox="0 0 24 24"><path d="m12 14 4-4M3.34 19a10 10 0 1 1 17.32 0"/></symbol>
+<symbol id="tuer" viewBox="0 0 24 24"><path d="M13 4h3a2 2 0 0 1 2 2v14M2 20h3M13 20h9M10 12v.01M13 4.56v16.16a1 1 0 0 1-1.24.97L5 20V5.56a2 2 0 0 1 1.52-1.94l4-1A2 2 0 0 1 13 4.56Z"/></symbol>
+<symbol id="puls" viewBox="0 0 24 24"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></symbol>
+<symbol id="stecker" viewBox="0 0 24 24"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></symbol>
+<symbol id="warn" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01"/></symbol>
+</svg>
+
+<header>
+  <div class="kopf">
+    <div class="titel"><svg class="logo" viewBox="0 0 64 36" aria-hidden="true"><use href="#logo"/></svg>Smart VW T6</div>
+    <div id="uhr">--:--</div>
+  </div>
+  <div class="pills">
+    <span class="pill" id="pBus"><i></i><span>Bus</span></span>
+    <span class="pill" id="pZuendung"><i></i><span>Zündung</span></span>
+    <span class="pill" id="pWlan"><i></i><span>WLAN</span></span>
+    <span class="pill" id="pMqtt"><i></i><span>MQTT</span></span>
+  </div>
+  <nav aria-label="Seiten">
+    <a href="#heizung"><svg class="i"><use href="#flamme"/></svg>Heizung</a>
+    <a href="#fahrzeug"><svg class="i"><use href="#auto"/></svg>Fahrzeug</a>
+    <a href="#setup"><svg class="i"><use href="#regler"/></svg>Setup</a>
+  </nav>
+  <div class="banner" id="weg" role="status" hidden>Keine Verbindung zum Gateway, die Werte sind veraltet.</div>
+</header>
+
+<main>
+<div class="seite s520" data-seite="heizung">
+<section class="karte" aria-labelledby="hHeiz">
+  <h2 id="hHeiz"><svg class="i"><use href="#flamme"/></svg>Standheizung</h2>
+  <div class="ringbox">
+    <svg class="ring" viewBox="0 0 120 120" aria-hidden="true"><circle class="spur" cx="60" cy="60" r="52"/><circle id="bogen" cx="60" cy="60" r="52"/></svg>
+    <div class="ringtext" aria-live="polite"><span id="ringZahl">--</span><span id="ringEinheit">min</span><strong id="zustand">…</strong></div>
+  </div>
+  <div class="reihe2">
+    <button class="gross heiz" id="bHeizen" aria-pressed="false"><svg class="i"><use href="#flamme"/></svg>Heizen</button>
+    <button class="gross" id="bAus"><svg class="i"><use href="#power"/></svg>Aus</button>
+  </div>
+  <div class="stepper">
+    <span id="lzName">Laufzeit</span>
+    <button class="rund" data-lz="-5" aria-label="Laufzeit 5 Minuten kürzer">−</button>
+    <output id="lz" aria-labelledby="lzName">-- min</output>
+    <button class="rund" data-lz="5" aria-label="Laufzeit 5 Minuten länger">+</button>
+  </div>
+</section>
+<section class="karte" aria-labelledby="hZeit">
+  <h2 id="hZeit"><svg class="i"><use href="#wecker"/></svg>Zeitsteuerung</h2>
+  <label class="schalter"><input type="checkbox" id="zAn" data-zeit>Automatisch starten</label>
+  <div class="klein" id="tageName">Wochentage</div>
+  <div class="stufen tage" role="group" aria-labelledby="tageName">
+    <button data-tag="0" aria-pressed="false">Mo</button><button data-tag="1" aria-pressed="false">Di</button><button data-tag="2" aria-pressed="false">Mi</button><button data-tag="3" aria-pressed="false">Do</button><button data-tag="4" aria-pressed="false">Fr</button><button data-tag="5" aria-pressed="false">Sa</button><button data-tag="6" aria-pressed="false">So</button>
+  </div>
+  <div class="reihe2">
+    <div class="feld"><label for="zStart">Startzeit</label><input type="time" id="zStart" required data-zeit></div>
+    <div class="feld"><label for="zTemp">Nur unter (°C)</label><input type="number" id="zTemp" min="-20" max="15" step="0.5" inputmode="decimal" data-zeit></div>
+  </div>
+  <label class="schalter"><input type="checkbox" id="zTempAn" data-zeit>Temperaturcheck</label>
+  <p class="hilfe">Zur Startzeit wird der Bus kurz geweckt und die Außentemperatur gelesen. Kommt keine, wird trotzdem geheizt. Laufzeit wie oben.</p>
+</section>
+<section class="karte" aria-labelledby="hCamp">
+  <h2 id="hCamp"><svg class="i"><use href="#mond"/></svg>Camping</h2>
+  <p class="klein">Heizung an, Gebläse leise. Hält den Bus wach, also nur mit Landstrom.</p>
+  <div class="klein" id="stufeName">Gebläsestufe</div>
+  <div class="stufen" role="group" aria-labelledby="stufeName">
+    <button data-stufe="1" aria-pressed="false">1</button><button data-stufe="2" aria-pressed="false">2</button><button data-stufe="3" aria-pressed="false">3</button><button data-stufe="4" aria-pressed="false">4</button><button data-stufe="5" aria-pressed="false">5</button>
+  </div>
+  <button class="gross lueft" id="bCamp"><svg class="i"><use href="#mond"/></svg><span>Camping starten</span></button>
+  <div class="status"><span id="campText">--</span><span class="klein" id="campWert"></span></div>
+</section>
+</div>
+
+<div class="seite s760" data-seite="fahrzeug" hidden>
+<section class="karte" aria-labelledby="hSchloss">
+  <h2 id="hSchloss"><svg class="i"><use href="#tuer"/></svg>Türen, Fenster und Schloss</h2>
+  <img class="bulli" id="bulli" alt="Draufsicht vom Bulli mit Türen, Fenstern und Schloss">
+  <p class="hilfe">Der Bus meldet Türen und Schloss nur, solange er wach ist. Zu sehen ist der letzte Stand. Eine nicht ganz eingerastete Tür zählt als offen.</p>
+</section>
+<section class="karte" aria-labelledby="hWerte">
+  <h2 id="hWerte"><svg class="i"><use href="#auto"/></svg>Fahrzeug</h2>
+  <div class="werte">
+    <div class="wert doppelt"><span class="klein"><svg class="i"><use href="#tacho"/></svg>Kilometerstand</span><b id="wKm">--</b></div>
+    <div class="wert doppelt"><span class="klein"><svg class="i"><use href="#tank"/></svg>Tank</span><b id="wTank">--</b></div>
+    <div class="wert"><span class="klein"><svg class="i"><use href="#thermo"/></svg>Kühlwasser</span><b id="wKw">--</b></div>
+    <div class="wert"><span class="klein"><svg class="i"><use href="#thermo"/></svg>Außen</span><b id="wAussen">--</b></div>
+    <div class="wert"><span class="klein"><svg class="i"><use href="#blitz"/></svg>Bordspannung</span><b id="wSpannung">--</b></div>
+  </div>
+  <div class="chips"><span class="chip" id="cBrenner"></span><span class="chip" id="cPumpe"></span><span class="chip" id="cGeblaese"></span><span class="chip" id="cZuendung"></span></div>
+  <p class="hilfe">Tank kommt nur bei Zündung an, danach bleibt der letzte Wert stehen.</p>
+</section>
+</div>
+
+<div class="seite" data-seite="setup" hidden>
+<section class="karte" aria-labelledby="hEinst">
+  <h2 id="hEinst"><svg class="i"><use href="#regler"/></svg>Einstellungen</h2>
+  <div class="einst">
+    <fieldset>
+      <legend>Gerät</legend>
+      <label for="sperre">Heizsperre unter (V)</label>
+      <input type="number" id="sperre" min="11" max="12.5" step="0.1" inputmode="decimal">
+      <p class="hilfe">Darunter startet die Heizung nicht.</p>
+      <label for="wlanaus">WLAN aus unter (V)</label>
+      <input type="number" id="wlanaus" min="11.5" max="13" step="0.1" inputmode="decimal">
+      <p class="hilfe">Batterieschutz: 60 s darunter (Heizung aus) geht das WLAN aus, 0,3 V darüber wieder an.</p>
+      <label for="tankGr">Tankgröße</label>
+      <select id="tankGr"><option value="70">Klein (70 l, Serie)</option><option value="80">Groß (80 l)</option></select>
+      <p class="hilfe">Für den Füllstand in Prozent. Welcher Tank drin ist, zeigt die PR-Nummer auf dem Aufkleber vorn im Serviceheft: 2G0 = 70 l, 2G2 = 80 l. Fehlt sie dort, nach dem Volltanken unter „Fahrzeug“ nachsehen: Deutlich über 70 l heißt großer Tank.</p>
+    </fieldset>
+
+    <form id="fWlan" novalidate>
+      <fieldset>
+        <legend>WLAN</legend>
+        <label for="ssid">Netzwerk (SSID)</label>
+        <div class="zeile">
+          <input id="ssid" name="ssid" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+          <button type="button" id="bSuche">Suchen</button>
+        </div>
+        <div class="netze" id="netze"></div>
+        <label for="pass">Passwort</label>
+        <input id="pass" name="pass" type="password" minlength="8" maxlength="63" autocomplete="new-password">
+        <p class="hilfe" id="passHilfe"></p>
+        <button class="gross gruen">Speichern und verbinden</button>
+        <p class="meldung" role="alert"></p>
+        <p class="hilfe">Findet das Gateway das WLAN 20 s nicht, öffnet es den Hotspot „Smart-VW-T6“. Ab Werk mit dem Passwort aus der Anleitung, unter Zugang lässt sich ein eigenes setzen.</p>
+      </fieldset>
+    </form>
+
+    <form id="fMqtt" novalidate>
+      <fieldset>
+        <legend>MQTT für Home Assistant</legend>
+        <label class="schalter"><input type="checkbox" name="mqAn" value="1" id="mqAn">MQTT aktiv</label>
+        <label for="mqHost">Broker (IP oder Name)</label>
+        <input id="mqHost" name="mqHost" maxlength="63" pattern="[A-Za-z0-9.\-]*" data-fehler="nur Buchstaben, Ziffern, Punkt und Bindestrich" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <label for="mqPort">Port</label>
+        <input id="mqPort" name="mqPort" type="number" min="1" max="65535" required inputmode="numeric">
+        <label for="mqUser">Benutzer</label>
+        <input id="mqUser" name="mqUser" maxlength="63" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <label for="mqPass">Passwort</label>
+        <input id="mqPass" name="mqPass" type="password" maxlength="63" autocomplete="new-password">
+        <p class="hilfe" id="mqPassHilfe"></p>
+        <label for="mqPrefix">Topic</label>
+        <input id="mqPrefix" name="mqPrefix" required maxlength="31" pattern="[A-Za-z0-9_\-]+" data-fehler="nur a–z, 0–9, _ und -, ohne Leerzeichen" autocapitalize="none" spellcheck="false">
+        <label for="mqDisco">Discovery-Präfix</label>
+        <input id="mqDisco" name="mqDisco" required maxlength="31" pattern="[A-Za-z0-9_\-]+" data-fehler="nur a–z, 0–9, _ und -, ohne Leerzeichen" autocapitalize="none" spellcheck="false">
+        <p class="hilfe">Home Assistant findet das Gerät „Smart VW T6“ per MQTT-Discovery von selbst.</p>
+        <button class="gross gruen">Speichern</button>
+        <p class="meldung" role="alert"></p>
+      </fieldset>
+    </form>
+
+    <form id="fZugang" novalidate>
+      <fieldset>
+        <legend>Zugang</legend>
+        <label for="webPass">Web-Passwort (Benutzer „t6“)</label>
+        <input id="webPass" name="webPass" type="password" minlength="4" maxlength="63" autocomplete="new-password">
+        <p class="hilfe" id="webPassHilfe"></p>
+        <label class="schalter"><input type="checkbox" name="webPassWeg" value="1">Web-Passwort entfernen</label>
+        <label for="apPass">Hotspot-Passwort</label>
+        <input id="apPass" name="apPass" type="password" minlength="8" maxlength="63" autocomplete="new-password">
+        <p class="hilfe" id="apPassHilfe">Leer lassen = unverändert. Gilt beim nächsten Hotspot-Start.</p>
+        <button class="gross gruen">Speichern</button>
+        <p class="meldung" role="alert"></p>
+      </fieldset>
+    </form>
+  </div>
+</section>
+
+<section class="karte">
+  <details>
+    <summary><h2><svg class="i"><use href="#puls"/></svg>Diagnose</h2></summary>
+    <dl id="diag"></dl>
+    <button id="bBus"></button>
+    <p class="hilfe">Bus über WLAN: derselbe SLCAN-Strom wie per USB auf Port 3333, auch Senden. Am PC: python mitschnitt.py socket://smart-vw-t6.local:3333</p>
+  </details>
+</section>
+</div>
+<footer class="klein" id="sw"></footer>
+</main>
+
+<div id="toast" role="status" hidden><svg class="i"><use href="#warn"/></svg><span></span></div>
+
+<dialog id="frage" aria-labelledby="frageTitel">
+  <svg class="i"><use href="#stecker"/></svg>
+  <h3 id="frageTitel">Erst Landstrom anschließen</h3>
+  <p>Camping hält das Gebläse über die Diagnose am Laufen, der Bus bleibt wach und zieht Strom. Ohne Landstrom ist die Starterbatterie schnell leer.</p>
+  <div class="reihe2"><button id="nein">Abbrechen</button><button class="gruen" id="ja">Landstrom ist dran</button></div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const U = 326.73;  // Umfang des Rings
+let z = null, stand = Date.now(), holt = false, letzteNr = null, toastZeit, bulliStand;
+
+const zahl = (v, st, e) => v == null ? '--' : v.toFixed(st).replace('.', ',') + e;
+const dauer = s => s < 90 ? s + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : Math.round(s / 3600) + ' h';
+
+async function api(url, daten) {
+  const r = await fetch(url, daten ? {method: 'POST', body: new URLSearchParams(daten)} : {});
+  const t = await r.text();
+  if (r.status == 401) throw new Error('Web-Passwort nötig, Seite neu laden');
+  if (!r.ok) throw new Error(t || 'Fehler ' + r.status);
+  return t;
+}
+
+async function laden() {
+  if (holt) return;
+  holt = true;
+  try { z = JSON.parse(await api('/api/zustand')); stand = Date.now(); zeigen(); } catch (e) {}
+  holt = false;
+}
+
+async function befehl(aktion, wert, knopf, extra) {
+  if (knopf) knopf.disabled = true;
+  try { z = JSON.parse(await api('/api/befehl', Object.assign({aktion, wert: wert ?? ''}, extra))); stand = Date.now(); zeigen(); }
+  catch (e) { toast(e.message); }
+  if (knopf) knopf.disabled = false;
+}
+
+function toast(t) {
+  const e = $('toast');
+  e.lastElementChild.textContent = t;
+  e.hidden = false;
+  clearTimeout(toastZeit);
+  toastZeit = setTimeout(() => e.hidden = true, 6000);
+}
+
+function pill(id, klasse, text) {
+  const e = $(id);
+  e.className = 'pill ' + klasse;
+  e.lastElementChild.textContent = text;
+}
+
+function chip(id, an, name) {
+  $(id).className = 'chip' + (an ? ' an' : '');
+  $(id).textContent = name + (an ? ' an' : ' aus');
+}
+
+function feld(id, v) { if (document.activeElement != $(id)) $(id).value = v; }  // nicht beim Tippen überschreiben
+
+const DIAG = [
+  ['CAN-Frames', z => z.frames],
+  ['Gesendet', z => z.txOk + ' ok · ' + z.txFehler + ' ohne ACK'],
+  ['Betrieb', z => (z.senden ? 'Senden' : 'Mithören') + ' · Abtastung ' + z.abtast],
+  ['Klemme 575', z => z.klemme],
+  ['Dachuhr 5D3', z => z.dachuhr],
+  ['Heizung 3E5', z => z.heizBits],
+  ['Türen 470 D2', z => z.tueren],
+  ['Gebläse 3E1', z => z.geblaeseIst],
+  ['Diagnose', z => (z.sitzung ? 'offen' : 'zu') + (z.antwort ? ' · ' + z.antwort : '')],
+  ['Camping', z => z.campErneuert + '× erneuert · ' + z.campNeu + '× neu gesetzt'],
+  ['Letzte Meldung', z => z.meldung ? z.meldung + ' (vor ' + dauer(z.meldungVor) + ')' : '–'],
+  ['Netz', z => z.wlan ? z.ip + ' · ' + z.rssi + ' dBm' : z.ap ? 'Hotspot ' + z.ip : '–'],
+  ['Bus über WLAN', z => z.busFrei ? 'frei, noch ' + z.busFrei + ' min' + (z.busClient ? ' · Client verbunden' : '') : 'zu'],
+  ['Firmware', z => z.version],
+];
+
+const diagDd = DIAG.map(([name]) => {
+  const dt = document.createElement('dt'), dd = document.createElement('dd');
+  dt.textContent = name;
+  $('diag').append(dt, dd);
+  return dd;
+});
+
+function zeigen() {
+  $('uhr').textContent = z.uhr;
+  $('sw').textContent = 'Smart VW T6 · Software ' + z.version + ' vom ' + new Date(z.gebaut).toLocaleDateString('de-DE') + ' · ' + z.ip;
+  pill('pBus', z.bus ? 'an' : '', z.bus ? 'Bus wach' : 'Bus schläft');
+  pill('pZuendung', z.zuendung ? 'an' : '', z.zuendung ? 'Zündung an' : 'Zündung aus');
+  pill('pWlan', z.wlan ? 'an' : z.ap ? 'warn' : '', z.wlan ? 'WLAN ' + z.rssi + ' dBm' : z.ap ? 'Hotspot' : 'WLAN aus');
+  pill('pMqtt', z.mqtt ? 'an' : '', z.mqtt ? 'MQTT' : 'MQTT aus');
+
+  // Ring: aus = eingestellte Laufzeit, eigener Start = Rest, sonst Minuten seit dem Start
+  const camp = z.camping, laeuft = z.modus != 'aus' || camp;
+  let n = z.laufzeit, einheit = 'min Laufzeit', teil = 0;
+  if (laeuft && z.eigen) n = z.rest, einheit = 'min übrig', teil = z.rest / z.laufzeit;
+  else if (laeuft) n = z.anMin, einheit = 'min an', teil = 1;
+  const b = $('bogen');
+  b.style.strokeDashoffset = U * (1 - Math.min(1, teil));
+  b.style.opacity = teil > 0 ? 1 : 0;
+  b.style.stroke = camp ? 'var(--lueft)' : 'var(--heiz)';
+  $('ringZahl').textContent = n;
+  $('ringEinheit').textContent = einheit;
+  $('zustand').textContent = z.text;
+  const heizt = z.heizt && !camp;
+  $('bHeizen').classList.toggle('aktiv', heizt);
+  $('bHeizen').setAttribute('aria-pressed', heizt);
+  $('lz').textContent = z.laufzeit + ' min';
+
+  document.querySelectorAll('[data-stufe]').forEach(k => k.setAttribute('aria-pressed', +k.dataset.stufe == z.stufe));
+  $('bCamp').classList.toggle('aktiv', camp);
+  $('bCamp').lastElementChild.textContent = camp ? 'Camping beenden' : 'Camping starten';
+  $('campText').textContent = z.camp;
+  $('zAn').checked = z.zeitAn;
+  $('zTempAn').checked = z.zeitTempAn;
+  $('zTemp').disabled = !z.zeitTempAn;
+  feld('zStart', z.zeitStart);
+  feld('zTemp', z.zeitTemp);
+  TAGE.forEach(k => k.setAttribute('aria-pressed', (z.zeitTage >> k.dataset.tag & 1) == 1));
+  $('campWert').textContent = z.campVor >= 0 ? '0165 = ' + z.campWert + ' · vor ' + dauer(z.campVor) + ' gesetzt' : '';
+
+  $('wKw').textContent = zahl(z.kw, 0, ' °C');
+  $('wAussen').textContent = zahl(z.aussen, 1, ' °C');
+  $('wSpannung').textContent = zahl(z.spannung, 1, ' V');
+  $('wTank').textContent = zahl(z.tank, 0, ' l · ' + z.tankProzent + ' %');
+  $('wKm').textContent = z.km == null ? '--' : z.km.toLocaleString('de-DE') + ' km';
+  chip('cBrenner', z.brenner, 'Brenner');
+  chip('cPumpe', z.pumpe, 'Pumpe');
+  chip('cGeblaese', z.geblaese, 'Gebläse');
+  chip('cZuendung', z.zuendung, 'Zündung');
+
+  DIAG.forEach(([, f], i) => diagDd[i].textContent = f(z));
+  $('bBus').textContent = z.busFrei ? 'Bus-Zugang schließen' : 'Bus über WLAN freigeben (60 min)';
+  feld('sperre', z.sperre);
+  feld('wlanaus', z.wlanAus);
+  feld('tankGr', z.tankGroesse);
+
+  // neue Meldung als Hinweis, beim ersten Laden nur wenn sie frisch ist
+  if (z.meldung && (letzteNr == null ? z.meldungVor < 60 : z.meldungNr != letzteNr)) toast(z.meldung);
+  letzteNr = z.meldungNr;
+  // Draufsicht zeichnet die Firmware (dieselbe wie in HA), nur bei Änderung neu holen
+  const bild = [z.tueren, z.verriegelt, z.fensterFahrer, z.fensterBeifahrer].join();
+  if (bild != bulliStand) $('bulli').src = '/api/bulli.svg?' + encodeURIComponent(bulliStand = bild);
+}
+
+$('bHeizen').onclick = e => befehl(z && z.heizt && !z.camping ? 'aus' : 'heizen', null, e.currentTarget);
+$('bAus').onclick = e => befehl('aus', null, e.currentTarget);
+document.querySelectorAll('[data-lz]').forEach(k => k.onclick = () => z && befehl('laufzeit', z.laufzeit + +k.dataset.lz, k));
+document.querySelectorAll('[data-stufe]').forEach(k => k.onclick = () => befehl('stufe', k.dataset.stufe, k));
+$('bCamp').onclick = e => z && z.camping ? befehl('aus', null, e.currentTarget) : $('frage').showModal();
+$('nein').onclick = () => $('frage').close();
+$('ja').onclick = () => { $('frage').close(); befehl('camping', null, $('bCamp'), {landstrom: 1}); };
+const TAGE = [...document.querySelectorAll('[data-tag]')];  // Bit 0 = Mo … Bit 6 = So
+function zeitSenden() {
+  if (!z) return;
+  const tage = TAGE.reduce((m, k) => m | (k.getAttribute('aria-pressed') == 'true') << k.dataset.tag, 0);
+  befehl('zeit', null, null, {an: +$('zAn').checked, tage, start: $('zStart').value, tempAn: +$('zTempAn').checked, temp: $('zTemp').value});
+}
+TAGE.forEach(k => k.onclick = () => { k.setAttribute('aria-pressed', k.getAttribute('aria-pressed') != 'true'); zeitSenden(); });
+document.querySelectorAll('[data-zeit]').forEach(e => e.onchange = zeitSenden);
+$('bBus').onclick = e => z && befehl('bus', z.busFrei ? 0 : 1, e.currentTarget);
+$('sperre').onchange = e => befehl('sperre', e.target.value);
+$('wlanaus').onchange = e => befehl('wlanaus', e.target.value);
+$('tankGr').onchange = e => befehl('tank', e.target.value);
+
+async function einstLaden() {
+  try {
+    const e = JSON.parse(await api('/api/einstellungen'));
+    for (const k of ['ssid', 'mqHost', 'mqPort', 'mqUser', 'mqPrefix', 'mqDisco']) $(k).value = e[k];
+    $('mqAn').checked = e.mqAn;
+    $('passHilfe').textContent = e.passGesetzt ? 'Gespeichert. Leer lassen = unverändert.' : 'Noch keins gespeichert.';
+    $('mqPassHilfe').textContent = e.mqPassGesetzt ? 'Gespeichert. Leer lassen = unverändert.' : '';
+    $('apPassHilfe').textContent = (e.apStandard ? 'Noch das Standardpasswort aus der Anleitung, bitte ändern. ' : '') + 'Leer lassen = unverändert. Gilt beim nächsten Hotspot-Start.';
+    $('webPassHilfe').textContent = e.webPassGesetzt ? 'Gesetzt. Leer lassen = unverändert.' : 'Ohne Passwort kann jeder im WLAN die Heizung schalten.';
+  } catch (e) {}
+}
+
+document.querySelectorAll('form').forEach(f => f.addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const m = f.querySelector('.meldung'), k = f.querySelector('.gross');
+  m.className = 'meldung';
+  const falsch = [...f.elements].find(e => e.willValidate && !e.checkValidity());
+  if (falsch) {  // Fehler direkt am Feld nennen
+    const name = f.querySelector('label[for=' + falsch.id + ']').textContent;
+    m.textContent = name + ': ' + (falsch.validity.patternMismatch ? falsch.dataset.fehler : falsch.validationMessage);
+    m.classList.add('fehler');
+    falsch.focus();
+    return;
+  }
+  k.disabled = true;
+  try {
+    m.textContent = await api('/api/einstellungen', new FormData(f));
+    if (f.id == 'fWlan') m.textContent += ', verbindet neu. Danach unter http://smart-vw-t6.local erreichbar.';
+    m.classList.add('ok');
+    f.querySelectorAll('[type=password]').forEach(e => e.value = '');
+    einstLaden();
+  } catch (e) { m.textContent = e.message; m.classList.add('fehler'); }
+  k.disabled = false;
+}));
+
+$('bSuche').onclick = async e => {
+  const k = e.currentTarget, box = $('netze');
+  k.disabled = true;
+  k.textContent = 'Sucht …';
+  try {
+    const gesehen = new Set();
+    box.replaceChildren();
+    JSON.parse(await api('/api/wlan')).sort((a, b) => b.rssi - a.rssi).forEach(n => {
+      if (gesehen.has(n.ssid)) return;
+      gesehen.add(n.ssid);
+      const b = document.createElement('button'), s = document.createElement('span');
+      b.type = 'button';
+      b.className = 'netz';
+      b.textContent = n.ssid;
+      s.textContent = (n.rssi > -60 ? 'stark' : n.rssi > -75 ? 'mittel' : 'schwach') + (n.offen ? ' · offen' : '');
+      b.append(s);
+      b.onclick = () => { $('ssid').value = n.ssid; box.replaceChildren(); $('pass').focus(); };
+      box.append(b);
+    });
+    if (!gesehen.size) box.textContent = 'Keine Netze gefunden.';
+  } catch (err) { toast(err.message); }
+  k.disabled = false;
+  k.textContent = 'Suchen';
+};
+
+// Seiten über den Anker (#heizung …), damit Zurück und Lesezeichen funktionieren
+function seite() {
+  const s = document.querySelector('[data-seite="' + location.hash.slice(1) + '"]') ? location.hash.slice(1) : 'heizung';
+  document.querySelectorAll('.seite').forEach(e => e.hidden = e.dataset.seite != s);
+  document.querySelectorAll('nav a').forEach(a => a.hash == '#' + s ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  scrollTo(0, 0);
+}
+addEventListener('hashchange', seite);
+seite();
+
+setInterval(() => {
+  if (!document.hidden) laden();
+  $('weg').hidden = Date.now() - stand < 7000;
+}, 2000);
+document.addEventListener('visibilitychange', () => document.hidden || laden());
+laden();
+einstLaden();
+</script>
+</body>
+</html>
