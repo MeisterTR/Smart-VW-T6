@@ -8,7 +8,7 @@ Mit dem Smart VW T6 und `mitschnitt.py` lässt sich der Komfort-CAN am Laptop li
 
 ## Was man braucht
 
-- Ein Smart VW T6, verdrahtet und geflasht wie in der [Hauptanleitung](../README.md#hardware)
+- Ein Smart VW T6, verdrahtet und geflasht wie in der [Einbauanleitung](../docs/Einbau.md)
 - Python 3.8 oder neuer
 - pyserial:
 
@@ -24,7 +24,7 @@ python mitschnitt.py --test
 
 ## Mitlesen per USB
 
-1. Step-down (12 V) abklemmen, bevor das USB-Kabel drankommt (Grund: [Spannungen](../README.md#verdrahtung)). Der Laptop versorgt das Gerät.
+1. Step-down (12 V) abklemmen, bevor das USB-Kabel drankommt (Grund: [Spannungen](../docs/Einbau.md#spannungen)). Der Laptop versorgt das Gerät.
 2. Andere Programme schließen, die den Port belegen (z. B. `pio device monitor`).
 3. Starten:
 
@@ -110,7 +110,7 @@ Die Antwort setzt das Skript selbst zusammen, auch wenn sie aus mehreren Teilen 
     1.97s  <<< DIAG 7B0: 62 F1 87 37 45 30 39 30 37 30 34 30 41 46  |b..7E0907040AF|
 ```
 
-`ok` heißt, ein anderes Steuergerät hat den Empfang bestätigt. `FEHLER` heißt, niemand hat bestätigt. Beim ersten Frame in den schlafenden Bus ist das normal, er weckt ihn trotzdem. Kommt es immer, stimmt die Verdrahtung nicht (Masse, 120-Ω-Widerstand, Transceiver, siehe [Verdrahtung](../README.md#verdrahtung)). 3 s nach dem letzten Senden hört das Gerät wieder nur zu.
+`ok` heißt, ein anderes Steuergerät hat den Empfang bestätigt. `FEHLER` heißt, niemand hat bestätigt. Beim ersten Frame in den schlafenden Bus ist das normal, er weckt ihn trotzdem. Kommt es immer, stimmt die Verdrahtung nicht (Masse, 120-Ω-Widerstand, Transceiver, siehe [Transceiver vorbereiten](../docs/Einbau.md#transceiver-vorbereiten)). 3 s nach dem letzten Senden hört das Gerät wieder nur zu.
 
 ## Vor dem Teilen
 
