@@ -17,7 +17,7 @@ extern const char webSeite[] asm("_binary_web_index_html_start");  // web/index.
 #define AP_SSID "Smart-VW-T6"
 #define HOSTNAME "smart-vw-t6"
 #define AP_PASS_STANDARD "smartvwt6"  // Hotspot beim ersten Start, steht in der README. Nach dem Einrichten im Web ändern.
-#define VERSION "0.9"
+#define VERSION "0.9.1"
 #define WEB_USER "t6"     // Benutzername, falls ein Web-Passwort gesetzt ist
 #define BUS_PORT 3333     // Bus-Zugang übers WLAN: mitschnitt.py socket://smart-vw-t6.local:3333
 #define BUS_FREI_MIN 60   // so lange gilt eine Freigabe im Web

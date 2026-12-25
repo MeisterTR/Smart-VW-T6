@@ -102,7 +102,8 @@ Der Zyklus gilt, solange der Bus wach ist.
 - **Mit angesteckter Dachuhr reicht ein kurzer Schub:** `02 00` alle 500 ms senden, bis die Dachuhr selbst `02` oder `82` meldet. Danach hält sie die Anforderung selbst. Beim Übergang geht die Heizung kurz an und aus, das ist normal. Ausschalten geht genauso mit `00 00`. ✅
 - **Lüften übernimmt die Dachuhr nicht.** Es springt mit jedem fremden Frame an und mit dem nächsten der Dachuhr wieder aus. ✅
 - Andere Bits in D1 und jeder Wert in D2 sind wirkungslos. Gebläse und Temperatur lassen sich hier nicht einstellen. ✅
-- **Die Laufzeit steht nur in der Dachuhr**, nicht auf dem Bus. Am Ende weckt sie den Bus und sendet `00`. ✅
+- **Die Laufzeit steht nur in der Dachuhr**, nicht auf dem Bus. Am Ende weckt sie den Bus mit Grund `20` (siehe [Netzwerkmanagement](#netzwerkmanagement)) und sendet `00`. War der Bus gerade wach, bleibt der alte Grund stehen. ✅
+- Laut Bordbuch ist sie von 10 bis 120 min einstellbar, ab Werk 30. Für Starts per Fernbedienung gibt es eine zweite Einstellung. Vermutlich gilt sie auch für Starts über `0x5D3`. 🟡
 
 ### `0x3E5`: Status der Heizung
 
@@ -503,7 +504,7 @@ Direkt nach dem Aufwachen kann der Frame leer oder ungültig sein, deshalb Monat
 | Anfrage | Antwort | Teilenummer | Steuergerät |
 |---|---|---|---|
 | `0x746` | `0x7B0` | `7E0907040AF` | Climatronic |
-| `0x76A` | `0x7D4` | `7E0963272B` | vermutlich Dachuhr |
+| `0x76A` | `0x7D4` | `7E0963272B` | Standheizung (J364) 🟡 |
 | `0x773` | `0x7DD` | `5C0035680G` | Radio |
 
 **VW TP 2.0** (Kanalaufbau über `0x200` mit `<Adresse> C0 00 10 00 03 01`, Antwort auf `0x200` + Adresse):

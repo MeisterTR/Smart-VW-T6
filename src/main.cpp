@@ -34,6 +34,7 @@ static const uint8_t ZUENDUNG[4] = {0x87, 0x20, 0x00, 0x80};  // 0x575 "Zündung
 
 static bool txModus = false;
 static uint32_t letzterFrame = 0, letzteTx = 0, t575 = 0, t3E1 = 0, t527 = 0, t3E5 = 0, t5D3 = 0, t571 = 0;
+static uint8_t weckgrund = 0;       // 438 D3, warum die Dachuhr zuletzt geweckt hat: 04 Taste, 01 vom Bus geweckt, 20 ihre Laufzeit ist um
 static uint8_t antw[8], antwN = 0;  // letzte Antwort von 0x7B0 (bei mehrteiligen nur der Anfang)
 static bool antwNeu = false, antwFF = false;
 static char cmd[40];                // Befehlszeile vom PC
@@ -72,6 +73,8 @@ void canFrame(uint32_t id, const uint8_t *d, uint8_t n) {
     z.geblaeseIst = d[4];              // D5 Gebläse-Sollwert, Stufe 1 = 0D
     z.geblaese = d[4] != 0;
     t3E1 = millis();
+  } else if (id == 0x438 && n >= 3) {
+    weckgrund = d[2];
   } else if (id == 0x5D3 && n >= 1) {
     z.dachuhr = d[0];
     t5D3 = millis();
@@ -331,6 +334,7 @@ static bool schub(bool an) {
 static bool ausOffen = false;   // Aus nicht bestätigt, wird wiederholt
 static uint8_t ausVersuche = 0;
 static uint32_t ausMs = 0;
+static uint32_t schubMs = 0;    // letzter gelungener Start, ab da zählt die Dachuhr ihre eigene Laufzeit
 
 static bool starten() {
   ausOffen = false;
@@ -352,8 +356,24 @@ static bool starten() {
     return false;
   }
   z.eigenerStart = true;
-  z.startMs = millis();
+  z.startMs = schubMs = millis();
   return true;
+}
+
+// Die Heizung ging ohne uns aus: War es die Laufzeit der Dachuhr (nicht Taste, Fernbedienung oder Störung)?
+// Dann weckt sie den Bus mit Grund 20. War er gerade wach, fehlt der Grund: dann gelten ihre 30 min ab Werk
+// (24.12.: Aus nach 29,5 min). Weniger als 10 min lassen sich an ihr nicht einstellen.
+static bool dachuhrFertig(uint8_t grund, uint32_t min) {
+  return grund == 0x20 ? min >= 9 : grund != 0x04 && (min == 29 || min == 30);
+}
+
+// Die Dachuhr kennt nur ihre eigene Laufzeit. Ist unsere länger, neu starten, bis unsere um ist.
+static void weiterheizen() {
+  uint32_t beginn = z.startMs;
+  z.eigenerStart = false;
+  if (!starten()) return;  // Bordspannung zu niedrig oder kein Start: Meldung kommt von dort
+  z.startMs = beginn;
+  meldung("Dachuhr war nach ihrer Laufzeit aus, Heizung läuft weiter");
 }
 
 // Unbestätigt: jede Minute noch einmal, höchstens 6 Versuche (siehe steuerung()).
@@ -655,6 +675,7 @@ static void steuerung(void *) {
         campingStart();
         break;
       case W_AUS:
+        z.eigenerStart = false;  // auch in den 3 s, in denen die Dachuhr schon aus ist und wir gleich neu starten würden
         if (z.camp != CAMP_AUS) campEnde(true);
         else if (z.modus != AUS || !t3E5 || ausOffen) stoppen();  // !t3E5: nach einem Neustart ist der Zustand unbekannt
         break;
@@ -669,8 +690,11 @@ static void steuerung(void *) {
     }
     if (ausOffen && (int32_t)(t3E5 - ausMs) > 0 && !(z.heizBits & 0x02)) ausOffen = false;  // inzwischen aus
     if (ausOffen && millis() - ausMs > 60000) stoppen(true);
-    // von außen ausgeschaltet (Dachuhr, Fernbedienung): eigene Laufzeit gilt nicht mehr
-    if (dExtern.pruefen(z.eigenerStart && z.camp == CAMP_AUS && !(z.heizBits & 0x02), 3000)) z.eigenerStart = false;
+    // ohne uns ausgegangen: nach der Laufzeit der Dachuhr weiterheizen, sonst (Taste, Fernbedienung) gilt unsere nicht mehr
+    if (dExtern.pruefen(z.eigenerStart && z.camp == CAMP_AUS && !(z.heizBits & 0x02), 3000)) {
+      if (dachuhrFertig(weckgrund, (millis() - schubMs) / 60000) && restSek() >= 180 && !zuendungAn()) weiterheizen();
+      else z.eigenerStart = false;
+    }
     campingSchritt();
   }
 }
@@ -789,6 +813,12 @@ static void selbsttest() {
   twai_message_t m = {};
   if (!slcanLesen("t5D320200", m) || m.identifier != 0x5D3 || m.data_length_code != 2 || m.data[0] != 2) fehler("SLCAN");
   if (slcanLesen("t5D3202", m) || slcanLesen("T12345678100", m)) fehler("SLCAN ungueltig");
+  const uint8_t nm[8] = {0x18, 0x02, 0x20, 0x04, 0x01, 0x04, 0x00, 0x00};  // 11.12.: Laufzeit der Dachuhr um
+  canFrame(0x438, nm, 8);
+  if (weckgrund != 0x20) fehler("438");
+  weckgrund = 0;
+  if (!dachuhrFertig(0x20, 11) || !dachuhrFertig(0x01, 29) || dachuhrFertig(0x20, 2) || dachuhrFertig(0x04, 29) || dachuhrFertig(0x01, 20))
+    fehler("Laufzeit der Dachuhr");
   Dauer dd;
   if (dd.pruefen(true, 50) || (delay(60), !dd.pruefen(true, 50)) || dd.pruefen(false, 50)) fehler("Dauer");
   Serial.println(ok ? "SELBSTTEST ok" : "SELBSTTEST mit Fehlern");
