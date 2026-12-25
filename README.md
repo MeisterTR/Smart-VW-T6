@@ -21,6 +21,10 @@
 </p>
 
 <p align="center">
+  <a href="https://www.paypal.com/paypalme/MeisterTR"><img src="https://img.shields.io/badge/%E2%98%95_Buy_me_a_coffee-PayPal-FFB02E?style=for-the-badge" alt="Buy me a coffee über PayPal"></a>
+</p>
+
+<p align="center">
   <img src="docs/heizung.png" width="260" alt="Seite Heizung: Standheizung heizt, noch 18 von 30 Minuten, darunter Camping mit Gebläsestufe">
   &nbsp;
   <img src="docs/fahrzeug-kurz.png" width="260" alt="Seite Fahrzeug: Draufsicht mit offener Schiebetür und Fenster 24 % offen, darunter Kilometerstand, Tank, Reichweite und Verbrauch">
@@ -36,6 +40,7 @@
 - [Passt es zu meinem Auto?](#passt-es-zu-meinem-auto)
 - [In vier Schritten nachbauen](#in-vier-schritten-nachbauen)
 - [So hängt alles zusammen](#so-hängt-alles-zusammen)
+- [Kaffee ausgeben](#kaffee-ausgeben)
 - [Lizenz](#lizenz)
 
 **Ausführliche Anleitungen**
@@ -128,6 +133,12 @@ flowchart TD
     MQTT <--> HA["Home Assistant"]
     GW -.->|unterwegs per Webhook| HA
 ```
+
+## Kaffee ausgeben
+
+Smart VW T6 ist kostenlos und bleibt es. Wenn dir das Projekt hilft, freue ich mich über einen Kaffee:
+
+[![Buy me a coffee über PayPal](https://img.shields.io/badge/%E2%98%95_Buy_me_a_coffee-PayPal-FFB02E?style=for-the-badge)](https://www.paypal.com/paypalme/MeisterTR)
 
 ## Lizenz
 
