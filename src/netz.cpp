@@ -14,6 +14,7 @@
 #include <lwip/sockets.h>
 #include <lwip/tcpip.h>
 #include <time.h>
+#include <vector>
 #include "zustand.h"
 
 extern const char webSeite[] asm("_binary_web_index_html_start");  // web/index.html, eingebettet per platformio.ini
@@ -22,11 +23,12 @@ extern const char webSeite[] asm("_binary_web_index_html_start");  // web/index.
 #define AP_SSID "Smart-VW-T6"
 #define HOSTNAME "smart-vw-t6"
 #define AP_PASS_STANDARD "smartvwt6"  // Hotspot beim ersten Start, steht in der README. Nach dem Einrichten im Web ändern.
-#define VERSION "0.10.1"
+#define VERSION "0.10.2"
 #define WEB_USER "t6"     // Benutzername, falls ein Web-Passwort gesetzt ist
 #define BUS_PORT 3333     // Bus-Zugang übers WLAN: mitschnitt.py socket://smart-vw-t6.local:3333
 #define BUS_FREI_MIN 60   // so lange gilt eine Freigabe im Web
 #define NETZE 3           // gespeicherte WLANs: 1 = Zuhause, 2 und 3 = unterwegs (Handy-Hotspot)
+#define TUNNEL_MTU 1280     // größtes Paket im Tunnel, die 1420 der Bibliothek kommen im Mobilfunk nicht durch
 #define TUNNEL_TAKT 10000   // unterwegs höchstens so oft senden (ms), schont das Datenvolumen
 #define WEBHOOK_TAKT 60000  // jeder Webhook kostet mit TLS einige KB
 #ifndef LED_AN
@@ -691,6 +693,7 @@ static bool tunnelSteht() {
     // Durch den Tunnel darf nur der MQTT-Broker, alles andere bleibt draußen.
     fernText = "Tunnel sucht die Gegenstelle";
     if (esp_wireguard_connect(&wgCtx) != ESP_OK) return false;
+    wgCtx.netif->mtu = TUNNEL_MTU;  // connect legt die Schnittstelle jedes Mal neu an. lwIP kündigt damit auch dem Broker kleinere Pakete an.
     wgPeer = true;
     if (esp_wireguard_add_allowed_ip(&wgCtx, cfg.mqHost.c_str(), "255.255.255.255") != ESP_OK) return false;
   }
@@ -819,9 +822,20 @@ static void testSchritt() {
       WiFiClient c(s);
       PubSubClient probe(c);
       probe.setSocketTimeout(5);
-      if (probe.connect(("smartvwt6-" + id + "-test").c_str(), cfg.mqUser.length() ? cfg.mqUser.c_str() : nullptr, cfg.mqPass.c_str()))
-        t = "ok: Der Tunnel steht, die Anmeldung am MQTT-Broker klappt";
-      else t = "Fehler: Der Tunnel steht, aber der MQTT-Broker lehnt die Anmeldung ab (" + String(probe.state()) + ")";
+      if (probe.connect(("smartvwt6-" + id + "-test").c_str(), cfg.mqUser.length() ? cfg.mqUser.c_str() : nullptr, cfg.mqPass.c_str())) {
+        // Dazu eine große Meldung zum Broker und zurück: Zu große Pakete verschwinden sonst unbemerkt, die Anmeldung allein ist klein
+        static bool zurueck;
+        zurueck = false;
+        std::vector<uint8_t> voll(1400, 'x');
+        String tt = topic("test");
+        probe.setBufferSize(1500);
+        probe.setCallback([](char *, byte *, unsigned int n) { zurueck = n == 1400; });
+        probe.subscribe(tt.c_str());
+        probe.publish(tt.c_str(), voll.data(), voll.size());
+        for (uint32_t los = millis(); !zurueck && millis() - los < 5000 && probe.loop();) delay(20);
+        t = zurueck ? "ok: Der Tunnel steht, die Anmeldung am MQTT-Broker klappt, Daten gehen hin und zurück"
+                    : "Fehler: Die Anmeldung am MQTT-Broker klappt, aber größere Datenpakete kommen nicht durch den Tunnel";
+      } else t = "Fehler: Der Tunnel steht, aber der MQTT-Broker lehnt die Anmeldung ab (" + String(probe.state()) + ")";
       probe.disconnect();
     }
   } else if (millis() - testMs < 20000) return;

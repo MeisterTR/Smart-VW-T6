@@ -9,7 +9,7 @@
 - [Testen](#testen)
 
 > [!NOTE]
-> Neu in 0.10. Der WireGuard-Tunnel ist am Auto geprüft (wg-easy auf einem VPS). Der Wechsel in den Handy-Hotspot, die FritzBox als Gegenstelle und der Webhook sind es noch nicht.
+> Neu in 0.10. Der WireGuard-Tunnel (wg-easy auf einem VPS) und der Wechsel in den Handy-Hotspot sind am Auto geprüft. Die FritzBox als Gegenstelle und der Webhook sind es noch nicht.
 
 ## Was du brauchst
 
@@ -65,7 +65,7 @@ VPN-Schlüssel und Webhook-Adresse liegen unverschlüsselt im Speicher des Gerä
 
 Der Knopf **Verbindung testen** unter **Setup → Daten von unterwegs** prüft den gespeicherten Weg, auch von zu Hause aus:
 
-- **WireGuard:** Das Gerät baut den Tunnel kurz auf und meldet sich hindurch am MQTT-Broker an.
+- **WireGuard:** Das Gerät baut den Tunnel kurz auf, meldet sich hindurch am MQTT-Broker an und schickt eine größere Meldung hin und zurück.
 - **Webhook:** Es schickt sofort eine Meldung und zeigt, ob die Adresse antwortet.
 
 Steht der VPN-Server im selben Heimnetz (FritzBox), kann der Test von zu Hause scheitern, obwohl es unterwegs geht. Den Handy-Hotspot prüft der Knopf nicht mit.
