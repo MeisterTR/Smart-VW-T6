@@ -22,7 +22,7 @@ extern const char webSeite[] asm("_binary_web_index_html_start");  // web/index.
 #define AP_SSID "Smart-VW-T6"
 #define HOSTNAME "smart-vw-t6"
 #define AP_PASS_STANDARD "smartvwt6"  // Hotspot beim ersten Start, steht in der README. Nach dem Einrichten im Web ändern.
-#define VERSION "0.10.0"
+#define VERSION "0.10.1"
 #define WEB_USER "t6"     // Benutzername, falls ein Web-Passwort gesetzt ist
 #define BUS_PORT 3333     // Bus-Zugang übers WLAN: mitschnitt.py socket://smart-vw-t6.local:3333
 #define BUS_FREI_MIN 60   // so lange gilt eine Freigabe im Web
@@ -154,7 +154,9 @@ static int rssiRuhig(int neu) {
 }
 
 static String fernStand();  // Stand des Wegs nach Hause, siehe "Unterwegs"
-static void tunnelAus();
+static void tunnelAus(bool mitMqtt = true);
+static uint32_t testMs = 0;  // Verbindungstest: Start, 0 = keiner läuft
+static String testText;      // sein Ergebnis, "ok: …" oder "Fehler: …"
 
 // Zustand für MQTT (nur was sich selten ändert) und fürs Web (alles)
 static String zustandJson(bool web) {
@@ -251,6 +253,7 @@ static String zustandJson(bool web) {
   jBool(o, "ap", apAn);
   jBool(o, "mqtt", z.mqtt);
   jText(o, "unterwegs", fernStand().c_str());
+  jText(o, "wegtest", testMs ? "läuft" : testText.c_str());
   jText(o, "version", VERSION);
   jText(o, "gebaut", __DATE__);  // "Dec 24 2026", das Datum formatiert der Browser
   jInt(o, "busFrei", busBis ? (long)(busBis - millis()) / 60000 + 1 : 0);  // Minuten, 0 = zu
@@ -655,9 +658,9 @@ struct LwipSperre {  // die WireGuard-Bibliothek ruft lwIP direkt auf, das geht 
 
 static bool fern() { return z.wlan && netzNr && cfg.weg != DIREKT; }
 
-static void tunnelAus() {
+static void tunnelAus(bool mitMqtt) {
   if (!wgCtx.netif) return;
-  netClient.stop();
+  if (mitMqtt) netClient.stop();
   LwipSperre sperre;
   esp_wireguard_disconnect(&wgCtx);
   wgPeer = wgSteht = false;
@@ -698,10 +701,10 @@ static bool tunnelSteht() {
 
 // MQTT-Verbindung mit der Tunnel-Adresse als Absender. Nur daran erkennt lwIP, dass sie durch den Tunnel soll,
 // auch wenn der Hotspot zufällig denselben Adressbereich hat wie das Heimnetz.
-static bool tunnelMqtt() {
+static int tunnelSocket() {
   IPAddress von, ziel;
   int s = von.fromString(cfg.wgIp) && ziel.fromString(cfg.mqHost) ? socket(AF_INET, SOCK_STREAM, 0) : -1;
-  if (s < 0) return false;
+  if (s < 0) return -1;
   sockaddr_in a = {};
   a.sin_family = AF_INET;
   a.sin_addr.s_addr = von;
@@ -719,14 +722,19 @@ static bool tunnelMqtt() {
        !getsockopt(s, SOL_SOCKET, SO_ERROR, &fehl, &n) && !fehl;
   if (!ok) {
     close(s);
-    return false;
+    return -1;
   }
   fcntl(s, F_SETFL, 0);
   t = {5, 0};
   setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof t);
   setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
-  netClient = WiFiClient(s);
-  return true;
+  return s;
+}
+
+static bool tunnelMqtt() {
+  int s = tunnelSocket();
+  if (s >= 0) netClient = WiFiClient(s);
+  return s >= 0;
 }
 
 static String ortJson(int32_t br, int32_t la) {
@@ -788,6 +796,40 @@ static void mqttEmpfang(char *t, byte *p, unsigned int n) {
     return;
   }
   mqttStand = "";  // neuen Stand gleich schicken
+}
+
+// Verbindungstest aus dem Setup, geht auch zu Hause: Der Tunnel steht dafür kurz neben dem direkten MQTT, und eine zweite
+// Anmeldung am Broker läuft hindurch. Beim Webhook geht eine Meldung sofort raus.
+static void testSchritt() {
+  if (!testMs) return;
+  String t;
+  if (!z.wlan) t = "Fehler: Das Gerät ist gerade in keinem WLAN";
+  else if (!cfg.mqAn || cfg.mqHost.isEmpty()) t = "Fehler: Erst MQTT einrichten";
+  else if (cfg.weg == WEBHOOK) {
+    hookMs = 0;
+    webhookSchritt();
+    if (hookCode >= 200 && hookCode < 300) t = "ok: Die Adresse antwortet (" + String(hookCode) + "). Ob die Webhook-ID stimmt, zeigt die Automation unter „Zuletzt ausgelöst“";
+    else if (hookCode > 0) t = "Fehler: Die Adresse antwortet mit " + String(hookCode);
+    else t = "Fehler: Die Adresse ist nicht erreichbar (" + HTTPClient::errorToString(hookCode) + ")";
+  } else if (cfg.weg != TUNNEL) t = "Fehler: Kein Weg gewählt";
+  else if (tunnelSteht()) {
+    int s = tunnelSocket();
+    if (s < 0) t = "Fehler: Der Tunnel steht, aber der MQTT-Broker " + cfg.mqHost + " antwortet nicht";
+    else {
+      WiFiClient c(s);
+      PubSubClient probe(c);
+      probe.setSocketTimeout(5);
+      if (probe.connect(("smartvwt6-" + id + "-test").c_str(), cfg.mqUser.length() ? cfg.mqUser.c_str() : nullptr, cfg.mqPass.c_str()))
+        t = "ok: Der Tunnel steht, die Anmeldung am MQTT-Broker klappt";
+      else t = "Fehler: Der Tunnel steht, aber der MQTT-Broker lehnt die Anmeldung ab (" + String(probe.state()) + ")";
+      probe.disconnect();
+    }
+  } else if (millis() - testMs < 20000) return;
+  else if (wgPeer) t = "Fehler: Der VPN-Server " + cfg.wgHost + " antwortet nicht. Zugang dort eingeschaltet, Datei aktuell?";
+  else t = time(nullptr) < 1700000000 ? "Fehler: Die Uhrzeit fehlt noch, bitte gleich noch einmal" : "Fehler: VPN-Server nicht gefunden oder Datei ungültig";
+  testMs = 0;
+  testText = t;
+  if (!fern()) tunnelAus(false);
 }
 
 static void mqttSchritt() {
@@ -925,7 +967,8 @@ static void webBefehl() {
     z.zeit.tempAn = server.arg("tempAn") == "1";
     z.zeit.temp = constrain(v, -20.0f, 15.0f);
     prefs.putBytes("zeit", &z.zeit, sizeof z.zeit);
-  } else if (a == "bus") {
+  } else if (a == "wegtest") testMs = millis() | 1;
+  else if (a == "bus") {
     busBis = w == "1" ? (millis() + BUS_FREI_MIN * 60000UL) | 1 : 0;
     busIp = IPAddress();
   } else return fehler("Unbekannte Aktion");
@@ -1112,6 +1155,7 @@ static void netzTask(void *) {
       if (apAn) dns.processNextRequest();
       server.handleClient();
       mqttSchritt();
+      testSchritt();
       busSchritt();
       // kein Update beim Heizen oder Camping: nach dem Neustart fehlte die eigene Laufzeitgrenze
       if (z.camp == CAMP_AUS && z.modus == AUS && !z.startet && !z.eigenerStart) ArduinoOTA.handle();

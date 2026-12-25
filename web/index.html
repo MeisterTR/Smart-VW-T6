@@ -338,6 +338,10 @@ dialog p{color:var(--grau);margin:0 0 20px}
           <p class="hilfe">Schickt einmal pro Minute den Zustand an Home Assistant, Schalter gehen so nicht. Vorlage für Home Assistant und Anleitung stehen in der README.</p>
         </div>
         <button class="gross gruen">Speichern</button>
+        <div data-weg="12">
+          <button type="button" class="gross" id="bWeg">Verbindung testen</button>
+          <p class="hilfe">Prüft die gespeicherten Daten, auch von zu Hause aus.</p>
+        </div>
         <p class="meldung" role="alert"></p>
       </fieldset>
     </form>
@@ -554,7 +558,7 @@ async function einstLaden() {
   try {
     const e = JSON.parse(await api('/api/einstellungen'));
     for (const k of ['ssid', 'ssid2', 'ssid3', 'mqHost', 'mqPort', 'mqUser', 'mqPrefix', 'mqDisco']) $(k).value = e[k];
-    $('wegWahl').value = e.weg;
+    $('wegWahl').value = $('wegWahl').dataset.ist = e.weg;
     $('mqAn').checked = e.mqAn;
     for (const k of ['pass', 'pass2', 'pass3']) $(k + 'Hilfe').textContent = e[k + 'Gesetzt'] ? 'Gespeichert. Leer lassen = unverändert.' : 'Noch keins gespeichert.';
     $('wgHilfe').textContent = e.wgZiel ? 'Gespeichert: ' + e.wgZiel + '. Ohne neue Datei bleibt es dabei.' : 'Noch keine Datei gespeichert.';
@@ -566,8 +570,26 @@ async function einstLaden() {
   } catch (e) {}
 }
 
-function wegZeigen() { document.querySelectorAll('[data-weg]').forEach(e => e.hidden = e.dataset.weg != $('wegWahl').value); }
+function wegZeigen() { document.querySelectorAll('[data-weg]').forEach(e => e.hidden = !e.dataset.weg.includes($('wegWahl').value)); }
 $('wegWahl').onchange = wegZeigen;
+
+$('bWeg').onclick = async e => {
+  const k = e.currentTarget, m = $('fWeg').querySelector('.meldung'), ende = Date.now() + 60000;
+  const sag = (text, klasse = '') => { m.className = 'meldung ' + klasse; m.textContent = text; };
+  if ($('wegWahl').value != $('wegWahl').dataset.ist || $('wgDatei').files[0] || $('hook').value) return sag('Erst speichern, dann testen.', 'fehler');
+  k.disabled = true;
+  sag('Testet, das dauert bis zu 30 s …');
+  try {
+    let t = JSON.parse(await api('/api/befehl', {aktion: 'wegtest'})).wegtest;
+    while (t == 'läuft' && Date.now() < ende) {
+      await new Promise(r => setTimeout(r, 1500));
+      try { t = JSON.parse(await api('/api/zustand')).wegtest; } catch (e) {}  // beim Webhook antwortet das Gerät kurz nicht
+    }
+    if (t == 'läuft') throw new Error('Keine Antwort vom Gerät');
+    sag(t.replace(/^(ok|Fehler): /, ''), t.startsWith('ok') ? 'ok' : 'fehler');
+  } catch (e) { sag(e.message, 'fehler'); }
+  k.disabled = false;
+};
 
 // WireGuard-Datei zerlegen. FritzBox, wg-easy und die anderen schreiben alle dasselbe Format.
 function wgLesen(text) {

@@ -133,7 +133,7 @@ Ist 20 s lang kein gespeichertes WLAN erreichbar, geht der Hotspot wieder auf. I
 
 ### Daten von unterwegs
 
-> Neu in 0.10.0. Netzwechsel, Tunnel und Webhook sind bisher nur am PC geprüft, noch nicht am Auto.
+> Neu in 0.10. Der WireGuard-Tunnel ist am Auto geprüft (wg-easy auf einem VPS). Der Wechsel in den Handy-Hotspot, die FritzBox als Gegenstelle und der Webhook sind es noch nicht.
 
 Ohne diesen Abschnitt meldet sich der Bulli nur aus dem Heim-WLAN. Für unterwegs braucht er zwei Dinge:
 
@@ -148,7 +148,7 @@ Ohne diesen Abschnitt meldet sich der Bulli nur aus dem Heim-WLAN. Für unterweg
 | Einrichtung in HA | keine | eine Automation aus der Vorlage |
 | Voraussetzung | Gegenstelle mit öffentlicher IPv4-Adresse | HA per HTTPS aus dem Internet erreichbar |
 
-Beide Wege brauchen einen eingerichteten MQTT-Broker (Setup → MQTT). Verbinde das Gerät zuerst einmal zu Hause, dabei legt es seine Entitäten in HA an. Ob der Weg steht, zeigt **Setup → Diagnose** in der Zeile „Unterwegs“.
+Beide Wege brauchen einen eingerichteten MQTT-Broker (Setup → MQTT). Verbinde das Gerät zuerst einmal zu Hause, dabei legt es seine Entitäten in HA an. Der Knopf **Verbindung testen** prüft den gespeicherten Weg auch von zu Hause aus: Er baut den Tunnel kurz auf und meldet sich hindurch am MQTT-Broker an, oder er schickt den Webhook sofort. Steht der VPN-Server im selben Heimnetz (FritzBox), kann der Test von zu Hause scheitern, obwohl es unterwegs geht. Im Betrieb zeigt **Setup → Diagnose** den Stand in der Zeile „Unterwegs“.
 
 **WireGuard**
 
@@ -228,7 +228,7 @@ python mitschnitt.py socket://smart-vw-t6.local:3333
 | Aufruf | Zweck |
 |---|---|
 | `GET /api/zustand` | Zustand als JSON |
-| `POST /api/befehl` | `aktion` = `heizen`, `aus`, `camping` (nur mit `landstrom=1`), `stufe`, `laufzeit`, `sperre`, `wlanaus`, `tank` (`wert` 70/80), `verbrauch` (`wert` 0 = zurücksetzen), `ort` (`wert` 1/0, Standort an HA), `bus` (`wert` 1/0), `zeit` (`an` 1/0, `tage` Bitmaske Mo = 1 … So = 64, `start` HH:MM, `tempAn` 1/0, `temp` °C) |
+| `POST /api/befehl` | `aktion` = `heizen`, `aus`, `camping` (nur mit `landstrom=1`), `stufe`, `laufzeit`, `sperre`, `wlanaus`, `tank` (`wert` 70/80), `verbrauch` (`wert` 0 = zurücksetzen), `ort` (`wert` 1/0, Standort an HA), `wegtest` (Weg für unterwegs testen, Ergebnis im Zustand unter `wegtest`), `bus` (`wert` 1/0), `zeit` (`an` 1/0, `tage` Bitmaske Mo = 1 … So = 64, `start` HH:MM, `tempAn` 1/0, `temp` °C) |
 | `GET`/`POST /api/einstellungen` | WLANs, MQTT, Weg für unterwegs, Passwörter. Gespeicherte Passwörter, VPN-Schlüssel und die Webhook-Adresse gibt sie nie heraus. |
 | `GET /api/wlan` | Netzsuche |
 | `GET /api/bulli.svg` | Draufsicht |
