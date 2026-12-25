@@ -1,4 +1,8 @@
 <p align="center">
+  <img src="docs/banner.png" width="100%" alt="MeisterTR: Keine Probleme, sondern Lösungen.">
+</p>
+
+<p align="center">
   <img src="logo.svg" width="180" alt="Logo: Umriss eines VW T6 mit Flamme">
 </p>
 
