@@ -107,6 +107,8 @@ input:focus,select:focus{border-color:var(--lueft)}
 input:user-invalid{border-color:var(--rot)}
 input[type=range]{width:100%;min-height:44px;accent-color:var(--heiz);cursor:pointer}
 .zeile{display:flex;gap:8px}
+input[type=file]{padding:11px 14px!important}
+[data-weg]{display:grid;gap:4px}[data-weg][hidden]{display:none}
 .netze{display:grid;gap:6px;margin-top:6px}
 .netz{justify-content:space-between;background:var(--karte);font-weight:500;min-height:44px}
 .netz span{color:var(--grau);font-size:13px;font-weight:400}
@@ -258,13 +260,13 @@ dialog p{color:var(--grau);margin:0 0 20px}
       <select id="tankGr"><option value="70">Klein (70 l, Serie)</option><option value="80">Groß (80 l)</option></select>
       <p class="hilfe">Für den Füllstand in Prozent. Welcher Tank drin ist, zeigt die PR-Nummer auf dem Aufkleber vorn im Serviceheft: 2G0 = 70 l, 2G2 = 80 l. Fehlt sie dort, nach dem Volltanken unter „Fahrzeug“ nachsehen: Deutlich über 70 l heißt großer Tank.</p>
       <label class="schalter"><input type="checkbox" id="ortAn">Standort an Home Assistant senden</label>
-      <p class="hilfe">GPS-Position aus dem Navi, nur über MQTT und nur, solange das Gateway im WLAN ist. Ausschalten löscht die letzte Position beim Broker.</p>
+      <p class="hilfe">GPS-Position aus dem Navi, nur an Home Assistant und nur, solange das Gateway im WLAN ist. Ausschalten löscht die letzte Position beim Broker.</p>
     </fieldset>
 
     <form id="fWlan" novalidate>
       <fieldset>
         <legend>WLAN</legend>
-        <label for="ssid">Netzwerk (SSID)</label>
+        <label for="ssid">Zuhause (SSID)</label>
         <div class="zeile">
           <input id="ssid" name="ssid" required maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
           <button type="button" id="bSuche">Suchen</button>
@@ -273,9 +275,20 @@ dialog p{color:var(--grau);margin:0 0 20px}
         <label for="pass">Passwort</label>
         <input id="pass" name="pass" type="password" minlength="8" maxlength="63" autocomplete="new-password">
         <p class="hilfe" id="passHilfe"></p>
+        <label for="ssid2">Unterwegs 1, z. B. Handy-Hotspot</label>
+        <input id="ssid2" name="ssid2" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <label for="pass2">Passwort</label>
+        <input id="pass2" name="pass2" type="password" minlength="8" maxlength="63" autocomplete="new-password">
+        <p class="hilfe" id="pass2Hilfe"></p>
+        <label for="ssid3">Unterwegs 2</label>
+        <input id="ssid3" name="ssid3" maxlength="32" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <label for="pass3">Passwort</label>
+        <input id="pass3" name="pass3" type="password" minlength="8" maxlength="63" autocomplete="new-password">
+        <p class="hilfe" id="pass3Hilfe"></p>
+        <p class="hilfe">Zuhause geht vor, die anderen sind optional. Der Hotspot muss mit 2,4 GHz senden. Leeres Netz = löschen.</p>
         <button class="gross gruen">Speichern und verbinden</button>
         <p class="meldung" role="alert"></p>
-        <p class="hilfe">Findet das Gateway das WLAN 20 s nicht, öffnet es den Hotspot „Smart-VW-T6“. Ab Werk mit dem Passwort aus der Anleitung, unter Zugang lässt sich ein eigenes setzen.</p>
+        <p class="hilfe">Findet das Gateway 20 s lang kein WLAN, öffnet es den Hotspot „Smart-VW-T6“. Ab Werk mit dem Passwort aus der Anleitung, unter Zugang lässt sich ein eigenes setzen.</p>
       </fieldset>
     </form>
 
@@ -297,6 +310,33 @@ dialog p{color:var(--grau);margin:0 0 20px}
         <label for="mqDisco">Discovery-Präfix</label>
         <input id="mqDisco" name="mqDisco" required maxlength="31" pattern="[A-Za-z0-9_\-]+" data-fehler="nur a–z, 0–9, _ und -, ohne Leerzeichen" autocapitalize="none" spellcheck="false">
         <p class="hilfe">Home Assistant findet das Gerät „Smart VW T6“ per MQTT-Discovery von selbst.</p>
+        <button class="gross gruen">Speichern</button>
+        <p class="meldung" role="alert"></p>
+      </fieldset>
+    </form>
+
+    <form id="fWeg" novalidate>
+      <fieldset>
+        <legend>Daten von unterwegs</legend>
+        <label for="wegWahl">In den Netzen „Unterwegs“ senden über</label>
+        <select id="wegWahl" name="weg">
+          <option value="0">Aus (MQTT direkt)</option>
+          <option value="1">WireGuard-Tunnel</option>
+          <option value="2">Webhook</option>
+        </select>
+        <div data-weg="0"><p class="hilfe">Speichern löscht VPN-Daten und Webhook-Adresse vom Gerät.</p></div>
+        <div data-weg="1">
+          <label for="wgDatei">WireGuard-Datei (.conf)</label>
+          <input id="wgDatei" type="file" accept=".conf,text/plain">
+          <p class="hilfe" id="wgHilfe"></p>
+          <p class="hilfe">In der FritzBox oder im WireGuard-Server einen eigenen Zugang für den Bulli anlegen und dessen Datei hier wählen. MQTT läuft dann auch unterwegs, mit Schaltern. Unter MQTT muss die IP-Adresse des Brokers stehen, kein Name.</p>
+        </div>
+        <div data-weg="2">
+          <label for="hook">Webhook-Adresse</label>
+          <input id="hook" name="hook" type="password" maxlength="300" pattern="https://\S+" data-fehler="muss mit https:// beginnen" autocomplete="off" placeholder="https://hooks.nabu.casa/…">
+          <p class="hilfe" id="hookHilfe"></p>
+          <p class="hilfe">Schickt einmal pro Minute den Zustand an Home Assistant, Schalter gehen so nicht. Vorlage für Home Assistant und Anleitung stehen in der README.</p>
+        </div>
         <button class="gross gruen">Speichern</button>
         <p class="meldung" role="alert"></p>
       </fieldset>
@@ -404,6 +444,7 @@ const DIAG = [
   ['Camping', z => z.campErneuert + '× erneuert · ' + z.campNeu + '× neu gesetzt'],
   ['Letzte Meldung', z => z.meldung ? z.meldung + ' (vor ' + dauer(z.meldungVor) + ')' : '–'],
   ['Netz', z => z.wlan ? z.ip + ' · ' + z.rssi + ' dBm' : z.ap ? 'Hotspot ' + z.ip : '–'],
+  ['Unterwegs', z => z.unterwegs],
   ['Bus über WLAN', z => z.busFrei ? 'frei, noch ' + z.busFrei + ' min' + (z.busClient ? ' · Client verbunden' : '') : 'zu'],
   ['Firmware', z => z.version],
 ];
@@ -512,13 +553,35 @@ $('tankGr').onchange = e => befehl('tank', e.target.value);
 async function einstLaden() {
   try {
     const e = JSON.parse(await api('/api/einstellungen'));
-    for (const k of ['ssid', 'mqHost', 'mqPort', 'mqUser', 'mqPrefix', 'mqDisco']) $(k).value = e[k];
+    for (const k of ['ssid', 'ssid2', 'ssid3', 'mqHost', 'mqPort', 'mqUser', 'mqPrefix', 'mqDisco']) $(k).value = e[k];
+    $('wegWahl').value = e.weg;
     $('mqAn').checked = e.mqAn;
-    $('passHilfe').textContent = e.passGesetzt ? 'Gespeichert. Leer lassen = unverändert.' : 'Noch keins gespeichert.';
+    for (const k of ['pass', 'pass2', 'pass3']) $(k + 'Hilfe').textContent = e[k + 'Gesetzt'] ? 'Gespeichert. Leer lassen = unverändert.' : 'Noch keins gespeichert.';
+    $('wgHilfe').textContent = e.wgZiel ? 'Gespeichert: ' + e.wgZiel + '. Ohne neue Datei bleibt es dabei.' : 'Noch keine Datei gespeichert.';
+    $('hookHilfe').textContent = e.hookGesetzt ? 'Gespeichert. Leer lassen = unverändert.' : 'Noch keine Adresse gespeichert.';
+    wegZeigen();
     $('mqPassHilfe').textContent = e.mqPassGesetzt ? 'Gespeichert. Leer lassen = unverändert.' : '';
     $('apPassHilfe').textContent = (e.apStandard ? 'Noch das Standardpasswort aus der Anleitung, bitte ändern. ' : '') + 'Leer lassen = unverändert. Gilt beim nächsten Hotspot-Start.';
     $('webPassHilfe').textContent = e.webPassGesetzt ? 'Gesetzt. Leer lassen = unverändert.' : 'Ohne Passwort kann jeder im WLAN die Heizung schalten.';
   } catch (e) {}
+}
+
+function wegZeigen() { document.querySelectorAll('[data-weg]').forEach(e => e.hidden = e.dataset.weg != $('wegWahl').value); }
+$('wegWahl').onchange = wegZeigen;
+
+// WireGuard-Datei zerlegen. FritzBox, wg-easy und die anderen schreiben alle dasselbe Format.
+function wgLesen(text) {
+  const w = {};
+  for (const zeile of text.split(/\r?\n/)) {
+    const m = zeile.replace(/\s+#.*/, '').match(/^\s*(\w+)\s*=\s*(.+?)\s*$/);
+    if (m) w[m[1].toLowerCase()] = (w[m[1].toLowerCase()] ? w[m[1].toLowerCase()] + ',' : '') + m[2];
+  }
+  const ip = (w.address || '').split(',').map(a => a.trim().split('/')[0]).find(a => /^\d+(\.\d+){3}$/.test(a));
+  const ziel = (w.endpoint || '').match(/^([A-Za-z0-9.-]+):(\d+)$/);
+  if (!w.privatekey || !w.publickey) throw Error('WireGuard-Datei: Schlüssel fehlen');
+  if (!ip) throw Error('WireGuard-Datei: keine IPv4-Adresse unter Address');
+  if (!ziel) throw Error('WireGuard-Datei: Endpoint muss Name oder IPv4-Adresse mit Port sein');
+  return {wgKey: w.privatekey, wgPub: w.publickey, wgPsk: w.presharedkey || '', wgIp: ip, wgHost: ziel[1], wgPort: ziel[2]};
 }
 
 document.querySelectorAll('form').forEach(f => f.addEventListener('submit', async ev => {
@@ -535,15 +598,19 @@ document.querySelectorAll('form').forEach(f => f.addEventListener('submit', asyn
   }
   k.disabled = true;
   try {
-    m.textContent = await api('/api/einstellungen', new FormData(f));
+    const daten = new FormData(f), datei = f.id == 'fWeg' && $('wegWahl').value == 1 && $('wgDatei').files[0];
+    if (datei) for (const [k, v] of Object.entries(wgLesen(await datei.text()))) daten.append(k, v);
+    m.textContent = await api('/api/einstellungen', daten);
     if (f.id == 'fWlan') m.textContent += ', verbindet neu. Danach unter http://smart-vw-t6.local erreichbar.';
     m.classList.add('ok');
-    f.querySelectorAll('[type=password]').forEach(e => e.value = '');
+    f.querySelectorAll('[type=password],[type=file]').forEach(e => e.value = '');
     einstLaden();
   } catch (e) { m.textContent = e.message; m.classList.add('fehler'); }
   k.disabled = false;
 }));
 
+let netzFeld = $('ssid');  // hierhin geht ein Treffer der Suche: ins zuletzt angetippte Netz
+['ssid', 'ssid2', 'ssid3'].forEach(k => $(k).onfocus = e => netzFeld = e.target);
 $('bSuche').onclick = async e => {
   const k = e.currentTarget, box = $('netze');
   k.disabled = true;
@@ -560,7 +627,7 @@ $('bSuche').onclick = async e => {
       b.textContent = n.ssid;
       s.textContent = (n.rssi > -60 ? 'stark' : n.rssi > -75 ? 'mittel' : 'schwach') + (n.offen ? ' · offen' : '');
       b.append(s);
-      b.onclick = () => { $('ssid').value = n.ssid; box.replaceChildren(); $('pass').focus(); };
+      b.onclick = () => { netzFeld.value = n.ssid; box.replaceChildren(); $(netzFeld.id.replace('ssid', 'pass')).focus(); };
       box.append(b);
     });
     if (!gesehen.size) box.textContent = 'Keine Netze gefunden.';

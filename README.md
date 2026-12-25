@@ -43,13 +43,14 @@ Die Bilder sind mit Testframes am Schreibtisch entstanden (Build-Flag `DEMO`, si
   - *Licht an ohne Zündung* nach 2 min und *Lichtmaschine lädt nicht*, wenn die Ladekontrolle bei laufendem Motor 10 s leuchtet. Beide Signale sind am Auto geprüft, der Fehlerfall selbst nicht.
   - *Öldruck, Kühlmittel fehlt, Motor zu heiß, Tank fast leer* und *Bordspannung zu niedrig* tragen den Zusatz „ungeprüft“: Die Bits stammen aus einer VW-Beschreibung, die Leuchten haben am Testauto nie gebrannt. **Verlass dich nicht darauf, es zählt das Kombi.**
   - Nach dem Abstellen bleibt der letzte Stand stehen, bis die Zündung wieder an ist oder das Gerät neu startet.
-- **Standort** (ab Werk aus): Bei Autos mit Navi steht die GPS-Position auf dem Bus. Unter **Setup → Einstellungen** freigegeben, geht sie per MQTT an Home Assistant. Das klappt nur, solange das Gerät im WLAN ist und den Broker erreicht. Unterwegs steht der Bulli in HA deshalb auf „nicht verfügbar“. Die Weboberfläche zeigt die Position nicht an.
+- **Standort** (ab Werk aus): Bei Autos mit Navi steht die GPS-Position auf dem Bus. Unter **Setup → Einstellungen** freigegeben, geht sie an Home Assistant, solange das Gerät im WLAN ist. Unterwegs braucht es dafür einen Hotspot und einen Weg nach Hause (siehe [Daten von unterwegs](#daten-von-unterwegs)), sonst steht der Bulli in HA auf „nicht verfügbar“. Die Weboberfläche zeigt die Position nicht an.
 - **Draufsicht:** Der Bulli von oben als Bild. Offene Türen, Klappe und Fenster sind orange, das Schloss grün (zu) oder rot (auf). Das Bild gibt es in der Weboberfläche und als Bild-Entität in Home Assistant.
 - **Weboberfläche** mit drei Seiten (Heizung und Camping, Fahrzeug, Setup), auf dem Handy einspaltig. Sie läuft ohne Internet, auch im Hotspot.
 - **Home Assistant** per MQTT-Discovery, ohne Einrichtung in HA.
+- **Unterwegs** (ab Werk aus): Bis zu drei WLANs, zum Beispiel Zuhause und der Handy-Hotspot. Von dort gehen die Daten per WireGuard oder per Webhook nach Hause, siehe [Daten von unterwegs](#daten-von-unterwegs).
 - **Hotspot** „Smart-VW-T6“ (Passwort ab Werk **`smartvwt6`**, nach dem Einrichten ändern), wenn kein WLAN erreichbar ist. Ein Captive Portal öffnet die Seite von selbst.
 - **Batterieschutz:** Liegt die Bordspannung bei ausgeschalteter Heizung 60 s unter einer einstellbaren Schwelle (Standard 12,2 V), geht das WLAN aus. Erst 0,3 V darüber geht es wieder an. Es zählt der letzte Wert ohne laufende Heizung. Schläft der Bus, weckt ihn das Gerät alle 6 h kurz mit einem TesterPresent an die Climatronic und misst neu. Liegt der letzte Wert schon unter der Schwelle, lässt es den Bus schlafen.
-- **Uhrzeit** aus `0x5A1` vom Bus, im Heim-WLAN zusätzlich per NTP (`pool.ntp.org`). So kennt die Zeitsteuerung die Uhrzeit auch nach einem Neustart bei schlafendem Bus.
+- **Uhrzeit** aus `0x5A1` vom Bus, im WLAN zusätzlich per NTP (`pool.ntp.org`). So kennt die Zeitsteuerung die Uhrzeit auch nach einem Neustart bei schlafendem Bus.
 - **OTA-Update** übers WLAN.
 - **Bus über WLAN:** derselbe SLCAN-Strom wie per USB über TCP, zum Mithören und Senden vom Laptop aus.
 - **Status-LED.**
@@ -128,7 +129,53 @@ Danach den USB-Port öffnen (z. B. `pio device monitor`). Das Gerät wartet bis 
 4. Unter **Setup → Zugang** ein Web-Passwort setzen (Benutzer `t6`). Es gilt auch für das OTA-Update.
 5. Unter **Setup → Home Assistant** den MQTT-Broker eintragen.
 
-Ist das Heim-WLAN 20 s nicht erreichbar, geht der Hotspot wieder auf. Im Hotspot-Betrieb sucht das Gerät jede Minute nach dem Heim-WLAN, aber nur, solange niemand am Hotspot hängt.
+Ist 20 s lang kein gespeichertes WLAN erreichbar, geht der Hotspot wieder auf. Im Hotspot-Betrieb sucht das Gerät jede Minute nach den WLANs, aber nur, solange niemand am Hotspot hängt.
+
+### Daten von unterwegs
+
+> Neu in 0.10.0. Netzwechsel, Tunnel und Webhook sind bisher nur am PC geprüft, noch nicht am Auto.
+
+Ohne diesen Abschnitt meldet sich der Bulli nur aus dem Heim-WLAN. Für unterwegs braucht er zwei Dinge:
+
+1. **Ein Netz:** Unter **Setup → WLAN** den Handy-Hotspot bei „Unterwegs 1“ eintragen. Er muss mit 2,4 GHz senden (beim iPhone „Kompatibilität maximieren“). Zuhause geht immer vor. Hängt das Gerät am Hotspot, sieht es alle 5 min nach, ob das Heim-WLAN wieder da ist.
+2. **Einen Weg nach Hause:** unter **Setup → Daten von unterwegs** auswählen. Er gilt nur in den beiden Netzen „Unterwegs“, zu Hause bleibt es bei MQTT ohne Umweg.
+
+| | WireGuard | Webhook |
+|---|---|---|
+| Geeignet für | FritzBox oder eigenen WireGuard-Server | Nabu Casa oder eigene Domain mit HTTPS |
+| Zustand in HA | ja, alle 10 s | ja, jede Minute |
+| Schalten aus HA | ja | nein, die Schalter bleiben ohne Wirkung |
+| Einrichtung in HA | keine | eine Automation aus der Vorlage |
+| Voraussetzung | Gegenstelle mit öffentlicher IPv4-Adresse | HA per HTTPS aus dem Internet erreichbar |
+
+Beide Wege brauchen einen eingerichteten MQTT-Broker (Setup → MQTT). Verbinde das Gerät zuerst einmal zu Hause, dabei legt es seine Entitäten in HA an. Ob der Weg steht, zeigt **Setup → Diagnose** in der Zeile „Unterwegs“.
+
+**WireGuard**
+
+1. Einen eigenen Zugang nur für den Bulli anlegen und die `.conf`-Datei herunterladen. Dieselbe Datei nicht zusätzlich auf Handy oder Laptop benutzen, sonst werfen sich beide gegenseitig aus dem Tunnel.
+   - *FritzBox:* Internet → Freigaben → VPN (WireGuard) → Verbindung hinzufügen → „Einzelgerät verbinden“, am Ende „Einstellungen herunterladen“. Die Namen können je nach FRITZ!OS leicht abweichen.
+   - *wg-easy:* neuen Client anlegen und die Konfiguration herunterladen.
+2. Unter **Setup → MQTT** muss der Broker als **IP-Adresse** stehen, kein Name.
+3. Unter **Setup → Daten von unterwegs** „WireGuard“ wählen, die Datei auswählen und speichern.
+
+- Durch den Tunnel geht nur MQTT zum Broker. Die Weboberfläche und das Update sind darüber nicht erreichbar.
+- Der Tunnel spricht nur IPv4. Hat dein Anschluss keine öffentliche IPv4-Adresse (DS-Lite, CGNAT), nimm den Webhook oder einen WireGuard-Server mit fester Adresse.
+- Wer den Zugang auf dem Server enger fassen will, erlaubt dem Bulli nur die Adresse und den Port des Brokers. Geht das Gerät verloren, den Zugang auf dem Server löschen.
+
+**Webhook**
+
+1. Vorlage importieren: [![Vorlage in Home Assistant importieren](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https%3A%2F%2Fgithub.com%2FMeisterTR%2FSmart-VW-T6%2Fblob%2Fmain%2Fhomeassistant%2Funterwegs.yaml) oder [unterwegs.yaml](homeassistant/unterwegs.yaml) von Hand nach `config/blueprints/automation/` legen.
+2. Daraus eine Automation erstellen. Als Webhook-ID eine lange Zufallsfolge eintragen, mindestens 30 Zeichen. Sie wirkt wie ein Passwort.
+3. Adresse holen:
+   - *Nabu Casa:* Einstellungen → Home Assistant Cloud → Webhooks, die Automation einschalten und die Adresse kopieren (`https://hooks.nabu.casa/…`).
+   - *Eigene Domain:* `https://deine-domain/api/webhook/<Webhook-ID>` mit einem Zertifikat einer bekannten Stelle, zum Beispiel Let's Encrypt.
+4. Unter **Setup → Daten von unterwegs** „Webhook“ wählen, die Adresse einfügen und speichern.
+
+- Kommt 5 min nichts an, setzt die Automation den Bulli auf „nicht verfügbar“.
+- Home Assistant antwortet auch auf eine falsche Webhook-ID mit „200“. Steht in der Diagnose „gesendet“ und in HA ändert sich nichts, stimmt meist die ID nicht.
+- Hat der Hotspot kein Internet, reagiert die Weboberfläche beim Senden bis zu 20 s lang nicht.
+
+VPN-Schlüssel und Webhook-Adresse liegen unverschlüsselt im Speicher des Geräts, wie die WLAN-Passwörter. Die Weboberfläche gibt sie nicht wieder heraus. „Aus“ und Speichern löscht sie.
 
 ### Welcher Tank ist drin?
 
@@ -182,7 +229,7 @@ python mitschnitt.py socket://smart-vw-t6.local:3333
 |---|---|
 | `GET /api/zustand` | Zustand als JSON |
 | `POST /api/befehl` | `aktion` = `heizen`, `aus`, `camping` (nur mit `landstrom=1`), `stufe`, `laufzeit`, `sperre`, `wlanaus`, `tank` (`wert` 70/80), `verbrauch` (`wert` 0 = zurücksetzen), `ort` (`wert` 1/0, Standort an HA), `bus` (`wert` 1/0), `zeit` (`an` 1/0, `tage` Bitmaske Mo = 1 … So = 64, `start` HH:MM, `tempAn` 1/0, `temp` °C) |
-| `GET`/`POST /api/einstellungen` | WLAN, MQTT, Passwörter. Gespeicherte Passwörter verlassen das Gerät nie. |
+| `GET`/`POST /api/einstellungen` | WLANs, MQTT, Weg für unterwegs, Passwörter. Gespeicherte Passwörter, VPN-Schlüssel und die Webhook-Adresse gibt sie nie heraus. |
 | `GET /api/wlan` | Netzsuche |
 | `GET /api/bulli.svg` | Draufsicht |
 
@@ -196,4 +243,4 @@ python mitschnitt.py socket://smart-vw-t6.local:3333
 
 ## Lizenz
 
-MIT, siehe [LICENSE](LICENSE). Nutzung auf eigene Gefahr, ohne Gewähr (siehe Sicherheitshinweise oben).
+MIT, siehe [LICENSE](LICENSE). Den Tunnel macht die Bibliothek [esphome/wireguard](https://github.com/esphome-libs/wireguard) (BSD-3-Clause). Nutzung auf eigene Gefahr, ohne Gewähr (siehe Sicherheitshinweise oben).

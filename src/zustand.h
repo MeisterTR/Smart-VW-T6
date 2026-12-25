@@ -92,7 +92,7 @@ struct Zustand {
   uint32_t meldungMs = 0;
 
   // Netz (netz.cpp)
-  bool ap = false, mqtt = false;  // z.wlan = im Heim-WLAN
+  bool ap = false, mqtt = false;  // z.wlan = im WLAN (zu Hause oder Handy-Hotspot)
   int8_t rssi = 0;
 
   // Einstellungen

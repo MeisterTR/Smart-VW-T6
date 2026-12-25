@@ -1,13 +1,18 @@
-// Netz: Heim-WLAN, sonst eigener AP "Smart-VW-T6" (mit Captive Portal), Webinterface, MQTT mit Home-Assistant-Discovery,
-// OTA-Update, Bus-Zugang übers WLAN (SLCAN über TCP wie per USB) und Status-LED. Läuft als eigene Task.
+// Netz: Heim-WLAN oder Handy-Hotspot, sonst eigener AP "Smart-VW-T6" (mit Captive Portal), Webinterface, MQTT mit
+// Home-Assistant-Discovery, unterwegs auf Wunsch durch einen WireGuard-Tunnel oder als Webhook, OTA-Update, Bus-Zugang übers WLAN (SLCAN über TCP wie per USB) und Status-LED. Läuft als eigene Task.
 // Web und MQTT schicken nur Wünsche (befehl_*), am Bus sendet allein die Steuerung. Einstellungen liegen im NVS ("t6").
 #include <ArduinoOTA.h>
 #include <DNSServer.h>
+#include <HTTPClient.h>
+#include <NetworkClientSecure.h>
 #include <Preferences.h>
 #include <PubSubClient.h>
 #include <WebServer.h>
 #include <WiFi.h>
+#include <esp_wireguard.h>
 #include <freertos/ringbuf.h>
+#include <lwip/sockets.h>
+#include <lwip/tcpip.h>
 #include <time.h>
 #include "zustand.h"
 
@@ -17,10 +22,13 @@ extern const char webSeite[] asm("_binary_web_index_html_start");  // web/index.
 #define AP_SSID "Smart-VW-T6"
 #define HOSTNAME "smart-vw-t6"
 #define AP_PASS_STANDARD "smartvwt6"  // Hotspot beim ersten Start, steht in der README. Nach dem Einrichten im Web ändern.
-#define VERSION "0.9.1"
+#define VERSION "0.10.0"
 #define WEB_USER "t6"     // Benutzername, falls ein Web-Passwort gesetzt ist
 #define BUS_PORT 3333     // Bus-Zugang übers WLAN: mitschnitt.py socket://smart-vw-t6.local:3333
 #define BUS_FREI_MIN 60   // so lange gilt eine Freigabe im Web
+#define NETZE 3           // gespeicherte WLANs: 1 = Zuhause, 2 und 3 = unterwegs (Handy-Hotspot)
+#define TUNNEL_TAKT 10000   // unterwegs höchstens so oft senden (ms), schont das Datenvolumen
+#define WEBHOOK_TAKT 60000  // jeder Webhook kostet mit TLS einige KB
 #ifndef LED_AN
 #define LED_AN LOW        // Status-LED (gelb, GPIO15): leuchtet bei LOW. Falls verkehrt herum: -D LED_AN=HIGH
 #endif
@@ -58,12 +66,20 @@ int wlanLesen() {
   return c;
 }
 
+enum Weg : uint8_t { DIREKT, TUNNEL, WEBHOOK };  // Weg nach Hause in Netz 2 und 3
+
 static struct {
-  String ssid, pass, apPass, webPass;
+  struct { String ssid, pass; } netz[NETZE];
+  String apPass, webPass;
   String mqHost, mqUser, mqPass, mqPrefix, mqDisco;
   uint16_t mqPort = 1883;
   bool mqAn = false;
+  uint8_t weg = DIREKT;
+  String hook;                                // Webhook-Adresse, geheim
+  String wgKey, wgPub, wgPsk, wgIp, wgHost;   // aus der WireGuard-Datei
+  uint16_t wgPort = 51820;
 } cfg;
+static const char *const K_SSID[NETZE] = {"ssid", "ssid2", "ssid3"}, *const K_PASS[NETZE] = {"pass", "pass2", "pass3"};  // NVS und Web
 
 static String id;  // aus der MAC, für MQTT-Client und HA-unique_id
 static bool apAn = false, wlanAus = false, neuVerbinden = false, mqttNeu = false;
@@ -136,6 +152,9 @@ static int rssiRuhig(int neu) {
   if (!stand || fabsf(mittel - stand) >= 5) stand = lroundf(mittel);
   return stand;
 }
+
+static String fernStand();  // Stand des Wegs nach Hause, siehe "Unterwegs"
+static void tunnelAus();
 
 // Zustand für MQTT (nur was sich selten ändert) und fürs Web (alles)
 static String zustandJson(bool web) {
@@ -231,6 +250,7 @@ static String zustandJson(bool web) {
   jBool(o, "wlan", z.wlan);
   jBool(o, "ap", apAn);
   jBool(o, "mqtt", z.mqtt);
+  jText(o, "unterwegs", fernStand().c_str());
   jText(o, "version", VERSION);
   jText(o, "gebaut", __DATE__);  // "Dec 24 2026", das Datum formatiert der Browser
   jInt(o, "busFrei", busBis ? (long)(busBis - millis()) / 60000 + 1 : 0);  // Minuten, 0 = zu
@@ -290,8 +310,15 @@ static String lies(const char *k, const char *std = "") {  // ohne isKey meldet 
 
 void netz_init() {
   prefs.begin("t6", false);
-  cfg.ssid = lies("ssid");
-  cfg.pass = lies("pass");
+  for (int i = 0; i < NETZE; i++) cfg.netz[i].ssid = lies(K_SSID[i]), cfg.netz[i].pass = lies(K_PASS[i]);
+  cfg.weg = min<uint8_t>(prefs.getUChar("weg", DIREKT), WEBHOOK);
+  cfg.hook = lies("hook");
+  cfg.wgKey = lies("wgkey");
+  cfg.wgPub = lies("wgpub");
+  cfg.wgPsk = lies("wgpsk");
+  cfg.wgIp = lies("wgip");
+  cfg.wgHost = lies("wghost");
+  cfg.wgPort = prefs.getUShort("wgport", 51820);
   cfg.webPass = lies("webpass");
   cfg.apPass = lies("appass", AP_PASS_STANDARD);  // ohne Display kein Zufallspasswort, siehe README
   cfg.mqAn = prefs.getBool("mqan", false);
@@ -327,9 +354,55 @@ static void apStop() {
   aus.print("#st AP aus\r");
 }
 
+static uint8_t netzNr = 0;    // Netz, mit dem wir verbunden sind oder uns gerade verbinden
+static uint8_t netzFehl = 0;  // Bit = war zu sehen, die Anmeldung klappte aber noch nicht
+static bool sucht = false;    // unsere eigene Suche läuft
+
+// Zuhause geht vor. Ein Netz, an dem die Anmeldung gerade scheiterte, kommt erst nach den anderen wieder dran.
+static int netzWahl(uint8_t da, uint8_t &fehl) {
+  if (!(da & ~fehl)) fehl = 0;
+  for (int i = 0; i < NETZE; i++)
+    if (da & ~fehl & 1 << i) return fehl |= 1 << i, i;
+  return 0;  // keins zu sehen: Zuhause trotzdem probieren, der Name kann versteckt sein
+}
+
+static bool mehrereNetze() { return cfg.netz[1].ssid.length() || cfg.netz[2].ssid.length(); }
+
+static void netzNehmen(int i) {
+  netzNr = i;
+  WiFi.begin(cfg.netz[i].ssid.c_str(), cfg.netz[i].pass.c_str());
+}
+
 static void staVerbinden() {
   staVersuch = millis();
-  if (cfg.ssid.length()) WiFi.begin(cfg.ssid.c_str(), cfg.pass.c_str());
+  if (cfg.netz[0].ssid.isEmpty()) return;
+  if (!mehrereNetze()) return netzNehmen(0);
+  if (WiFi.status() != WL_CONNECTED) {  // ein laufender Verbindungsversuch blockiert die Suche
+    WiFi.setAutoReconnect(false);
+    WiFi.disconnect();
+  }
+  sucht = WiFi.scanNetworks(true) == WIFI_SCAN_RUNNING;
+}
+
+static void sucheFertig() {
+  int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_RUNNING) return;
+  sucht = false;
+  uint8_t da = 0;
+  bool heimGut = false;
+  for (int i = 0; i < n; i++)
+    for (int k = 0; k < NETZE; k++)
+      if (cfg.netz[k].ssid.length() && WiFi.SSID(i) == cfg.netz[k].ssid) {
+        da |= 1 << k;
+        if (!k && WiFi.RSSI(i) > -88) heimGut = true;
+      }
+  WiFi.scanDelete();
+  if (WiFi.status() == WL_CONNECTED) {  // am Hotspot nur nachgesehen, ob das Heimnetz wieder da ist
+    if (!heimGut) return;
+    WiFi.disconnect();
+    staWeg = millis();
+  }
+  netzNehmen(netzWahl(da, netzFehl));
 }
 
 static void wlanSchritt() {
@@ -340,10 +413,12 @@ static void wlanSchritt() {
   bool last = z.modus != AUS || z.camp != CAMP_AUS;
   if (!wlanAus && dNiedrig.pruefen(!last && z.ruheSpannung < z.wlanAusUnter, 60000)) {  // NAN (kein Bus) schaltet nie ab
     netClient.stop();  // ohne MQTT-Abmeldung: so schickt der Broker den Last Will "offline"
+    tunnelAus();
     if (apAn) apStop();
     WiFi.disconnect(true);
     WiFi.mode(WIFI_OFF);
     wlanAus = true;
+    sucht = false;
     z.wlan = z.mqtt = false;
     aus.print("#st WLAN aus (Bordspannung)\r");
   }
@@ -355,12 +430,14 @@ static void wlanSchritt() {
     staVerbinden();
   }
 
+  if (sucht) sucheFertig();
   bool sta = WiFi.status() == WL_CONNECTED;
   if (sta && !z.wlan) {
     staSeit = jetzt;
+    netzFehl = 0;
     WiFi.setAutoReconnect(true);
     configTzTime(ZEITZONE, "pool.ntp.org");  // Uhrzeit auch ohne Bus (z. B. nach OTA), sonst nur aus 5A1
-    aus.printf("#st WLAN %s verbunden, http://%s\r", cfg.ssid.c_str(), WiFi.localIP().toString().c_str());
+    aus.printf("#st WLAN %s verbunden, http://%s\r", cfg.netz[netzNr].ssid.c_str(), WiFi.localIP().toString().c_str());
   }
   if (!sta && z.wlan) staWeg = jetzt;
   z.wlan = sta;
@@ -372,11 +449,17 @@ static void wlanSchritt() {
     staWeg = jetzt;
     staVerbinden();
   }
-  // AP, wenn das Heim-WLAN 20 s fehlt (oder keins eingestellt ist)
-  if (!sta && !apAn && (cfg.ssid.isEmpty() || jetzt - staWeg > 20000)) apStart();
-  // Im AP-Betrieb jede Minute das Heim-WLAN probieren, aber nicht, solange jemand am AP hängt (Suchen stört ihn)
-  if (apAn && !sta && cfg.ssid.length() && WiFi.softAPgetStationNum() == 0 && jetzt - staVersuch > 60000) staVerbinden();
-  // AP wieder aus, wenn das Heim-WLAN 1 min steht und niemand mehr am AP hängt
+  if (!sucht && mehrereNetze()) {
+    // Netz weg oder Anmeldung gescheitert: noch vor dem AP ein anderes suchen
+    if (!sta && !apAn && jetzt - staWeg > 12000 && jetzt - staVersuch > 12000) staVerbinden();
+    // Am Hotspot alle 5 min nachsehen, ob das Heimnetz wieder da ist
+    if (sta && netzNr && jetzt - staSeit > 300000 && jetzt - staVersuch > 300000) staVerbinden();
+  }
+  // AP, wenn 20 s lang kein WLAN da ist (oder keins eingestellt ist)
+  if (!sta && !apAn && (cfg.netz[0].ssid.isEmpty() || jetzt - staWeg > 20000)) apStart();
+  // Im AP-Betrieb jede Minute die WLANs probieren, aber nicht, solange jemand am AP hängt (Suchen stört ihn)
+  if (apAn && !sta && !sucht && cfg.netz[0].ssid.length() && WiFi.softAPgetStationNum() == 0 && jetzt - staVersuch > 60000) staVerbinden();
+  // AP wieder aus, wenn das WLAN 1 min steht und niemand mehr am AP hängt
   if (apAn && sta && jetzt - staSeit > 60000 && WiFi.softAPgetStationNum() == 0) apStop();
 }
 
@@ -555,6 +638,139 @@ static void discovery() {
   disco("sensor", "ip", "IP-Adresse", "\"val_tpl\":\"{{ value_json.ip }}\",\"ic\":\"mdi:ip-network\",\"ent_cat\":\"diagnostic\"");
 }
 
+// ---------- Unterwegs ----------
+// In Netz 2 und 3 geht es je nach Setup durch einen WireGuard-Tunnel (normales MQTT, auch Befehle) oder als Webhook
+// (nur senden) nach Hause. Ohne Auswahl läuft MQTT dort wie zu Hause direkt.
+static wireguard_config_t wg = ESP_WIREGUARD_CONFIG_DEFAULT();
+static wireguard_ctx_t wgCtx = ESP_WIREGUARD_CONTEXT_DEFAULT();
+static bool wgPeer = false, wgSteht = false;  // Gegenstelle eingetragen, Tunnel offen
+static const char *fernText = "aus";        // Stand für die Diagnose im Web
+static int hookCode = 0;                    // letzte Antwort auf den Webhook, 0 = noch keine
+static uint32_t hookMs = 0;
+
+struct LwipSperre {  // die WireGuard-Bibliothek ruft lwIP direkt auf, das geht nur mit dieser Sperre
+  LwipSperre() { LOCK_TCPIP_CORE(); }
+  ~LwipSperre() { UNLOCK_TCPIP_CORE(); }
+};
+
+static bool fern() { return z.wlan && netzNr && cfg.weg != DIREKT; }
+
+static void tunnelAus() {
+  if (!wgCtx.netif) return;
+  netClient.stop();
+  LwipSperre sperre;
+  esp_wireguard_disconnect(&wgCtx);
+  wgPeer = wgSteht = false;
+}
+
+// Baut den Tunnel auf und sagt, ob er steht. Wird laufend aufgerufen, prüft aber nur einmal pro Sekunde.
+static bool tunnelSteht() {
+  static uint32_t geprueft = 0;
+  static bool bereit = false;
+  if (millis() - geprueft < 1000) return wgSteht;
+  geprueft = millis();
+  if (time(nullptr) < 1700000000) {  // WireGuard lehnt Anmeldungen mit alter Uhrzeit ab
+    fernText = "Tunnel wartet auf die Uhrzeit";
+    return wgSteht = false;
+  }
+  LwipSperre sperre;
+  if (!wgPeer) {
+    wg.private_key = cfg.wgKey.c_str();
+    wg.public_key = cfg.wgPub.c_str();
+    wg.preshared_key = cfg.wgPsk.length() ? cfg.wgPsk.c_str() : nullptr;
+    wg.address = cfg.wgIp.c_str();
+    wg.netmask = "255.255.255.255";
+    wg.endpoint = cfg.wgHost.c_str();
+    wg.port = cfg.wgPort;
+    wg.persistent_keepalive = 25;  // hält den Weg durch den Hotspot offen, sonst kämen keine Befehle an
+    if (!bereit && !(bereit = esp_wireguard_init(&wg, &wgCtx) == ESP_OK)) return false;
+    // Solange der Name der Gegenstelle noch aufgelöst wird, meldet connect RETRY: nächste Sekunde wieder.
+    // Durch den Tunnel darf nur der MQTT-Broker, alles andere bleibt draußen.
+    fernText = "Tunnel sucht die Gegenstelle";
+    if (esp_wireguard_connect(&wgCtx) != ESP_OK) return false;
+    wgPeer = true;
+    if (esp_wireguard_add_allowed_ip(&wgCtx, cfg.mqHost.c_str(), "255.255.255.255") != ESP_OK) return false;
+  }
+  wgSteht = esp_wireguard_peer_is_up(&wgCtx) == ESP_OK;
+  fernText = wgSteht ? "Tunnel steht" : "Tunnel wird aufgebaut";
+  return wgSteht;
+}
+
+// MQTT-Verbindung mit der Tunnel-Adresse als Absender. Nur daran erkennt lwIP, dass sie durch den Tunnel soll,
+// auch wenn der Hotspot zufällig denselben Adressbereich hat wie das Heimnetz.
+static bool tunnelMqtt() {
+  IPAddress von, ziel;
+  int s = von.fromString(cfg.wgIp) && ziel.fromString(cfg.mqHost) ? socket(AF_INET, SOCK_STREAM, 0) : -1;
+  if (s < 0) return false;
+  sockaddr_in a = {};
+  a.sin_family = AF_INET;
+  a.sin_addr.s_addr = von;
+  bool ok = !bind(s, (sockaddr *)&a, sizeof a);
+  a.sin_addr.s_addr = ziel;
+  a.sin_port = htons(cfg.mqPort);
+  timeval t = {5, 0};
+  fd_set f;
+  FD_ZERO(&f);
+  FD_SET(s, &f);
+  int fehl = 0;
+  socklen_t n = sizeof fehl;
+  fcntl(s, F_SETFL, O_NONBLOCK);
+  ok = ok && (!connect(s, (sockaddr *)&a, sizeof a) || errno == EINPROGRESS) && select(s + 1, nullptr, &f, nullptr, &t) > 0 &&
+       !getsockopt(s, SOL_SOCKET, SO_ERROR, &fehl, &n) && !fehl;
+  if (!ok) {
+    close(s);
+    return false;
+  }
+  fcntl(s, F_SETFL, 0);
+  t = {5, 0};
+  setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &t, sizeof t);
+  setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &t, sizeof t);
+  netClient = WiFiClient(s);
+  return true;
+}
+
+static String ortJson(int32_t br, int32_t la) {
+  char o[80];
+  snprintf(o, sizeof o, "{\"latitude\":%.5f,\"longitude\":%.5f,\"gps_accuracy\":25}", br / 1e6, la / 1e6);
+  return o;
+}
+
+// Zustand als JSON an die Webhook-Adresse. In Home Assistant gibt die Vorlage aus dem Ordner homeassistant ihn an MQTT weiter.
+static void webhookSchritt() {
+  extern const uint8_t caStart[] asm("_binary_x509_crt_bundle_start"), caEnde[] asm("_binary_x509_crt_bundle_end");
+  if (hookMs && millis() - hookMs < WEBHOOK_TAKT) return;
+  hookMs = millis() | 1;
+  String b = "{\"state\":" + zustandJson(false), bild = bulliSvg();
+  if (z.ortAn && z.breite) b += ",\"ort\":" + ortJson(z.breite, z.laenge);
+  b += ',';
+  if (bild != bildStand) jText(b, "bild", bild.c_str());
+  jEnde(b);
+  NetworkClientSecure tls;
+  tls.setCACertBundle(caStart, caEnde - caStart);  // bekannte Zertifikatsstellen aus dem ESP-IDF
+  tls.setHandshakeTimeout(10);
+  HTTPClient http;
+  http.setConnectTimeout(5000);
+  http.setTimeout(5000);
+  if (http.begin(tls, cfg.hook)) {
+    http.addHeader("Content-Type", "application/json");
+    hookCode = http.POST(b);
+    http.end();
+  } else {
+    hookCode = HTTPC_ERROR_CONNECTION_REFUSED;
+  }
+  z.mqtt = hookCode >= 200 && hookCode < 300;
+  if (z.mqtt) bildStand = bild;
+  else aus.printf("#st Webhook fehlgeschlagen (%d)\r", hookCode);
+}
+
+static String fernStand() {
+  if (cfg.weg == DIREKT) return "aus";
+  if (!fern()) return "bereit, gerade nicht nötig";
+  if (cfg.weg == TUNNEL) return fernText;
+  if (!hookCode) return "Webhook noch nicht gesendet";
+  return (z.mqtt ? "Webhook gesendet (" : "Webhook fehlgeschlagen (") + String(hookCode) + "), vor " + (millis() - hookMs) / 1000 + " s";
+}
+
 static void mqttEmpfang(char *t, byte *p, unsigned int n) {
   char v[8];
   n = min(n, (unsigned)sizeof v - 1);
@@ -567,6 +783,10 @@ static void mqttEmpfang(char *t, byte *p, unsigned int n) {
   else if (was == "stufe/set") z.campStufe = constrain(atoi(v), 1, 5);
   else if (was == "laufzeit/set") z.laufzeitMin = constrain(atoi(v), 10, 120);
   else if (was == "verbrauch/set" && !strcmp(v, "PRESS")) verbrauchNull();
+  else if (was == "status") {  // die Webhook-Vorlage meldet uns nach 5 min ab, auch wenn wir längst zu Hause sind
+    if (!strcmp(v, "offline")) mqtt.publish(topic("status").c_str(), "online", true);
+    return;
+  }
   mqttStand = "";  // neuen Stand gleich schicken
 }
 
@@ -574,10 +794,22 @@ static void mqttSchritt() {
   if (mqttNeu) {
     mqttNeu = false;
     netClient.stop();  // Last Will "offline" auf dem alten Topic
-    mqttVersuch = 0;
+    tunnelAus();
+    mqttVersuch = hookMs = hookCode = 0;
   }
-  if (!cfg.mqAn || cfg.mqHost.isEmpty() || !z.wlan) {
+  static bool fernAlt = false;
+  if (!cfg.mqAn || cfg.mqHost.isEmpty() || !z.wlan || fernAlt != fern()) {
+    fernAlt = fern();
     if (mqtt.connected()) netClient.stop();
+    tunnelAus();
+    mqttVersuch = hookMs = hookCode = 0;
+    z.mqtt = false;
+    return;
+  }
+  if (fernAlt && cfg.weg == WEBHOOK) return webhookSchritt();
+  if (fernAlt && !tunnelSteht()) {
+    static Dauer dTot;  // Gegenstelle 2 min stumm: neu aufbauen, vielleicht hat sie eine neue Adresse
+    if (dTot.pruefen(wgCtx.netif, 120000)) tunnelAus();
     z.mqtt = false;
     return;
   }
@@ -587,6 +819,10 @@ static void mqttSchritt() {
     mqttVersuch = millis() | 1;
     mqtt.setServer(cfg.mqHost.c_str(), cfg.mqPort);
     String cid = "smartvwt6-" + id, st = topic("status");
+    if (fernAlt && !tunnelMqtt()) {
+      aus.print("#st MQTT durch den Tunnel nicht erreichbar\r");
+      return;
+    }
     bool ok = cfg.mqUser.length() ? mqtt.connect(cid.c_str(), cfg.mqUser.c_str(), cfg.mqPass.c_str(), st.c_str(), 0, true, "offline")
                                   : mqtt.connect(cid.c_str(), st.c_str(), 0, true, "offline");
     if (!ok) {
@@ -597,12 +833,14 @@ static void mqttSchritt() {
     mqtt.publish(st.c_str(), "online", true);
     discovery();
     mqtt.subscribe(topic("+/set").c_str());
+    mqtt.subscribe(st.c_str());
     mqttStand = bildStand = "";
   }
   z.mqtt = true;
   mqtt.loop();
   static uint32_t geprueft = 0;
-  if (millis() - geprueft < 1000) return;  // höchstens 1x pro Sekunde, sonst nur bei Änderung, spätestens jede Minute
+  // höchstens 1x pro Sekunde (durch den Tunnel seltener, außer nach einem Befehl), sonst nur bei Änderung, spätestens jede Minute
+  if (millis() - geprueft < (fernAlt && mqttStand.length() ? TUNNEL_TAKT : 1000)) return;
   geprueft = millis();
   String s = zustandJson(false);
   if (s != mqttStand || millis() - mqttGesendet > 60000) {
@@ -611,9 +849,7 @@ static void mqttSchritt() {
   // Standort nur neu melden, wenn der Bulli gut 30 m weiter steht: das GPS schwankt auch im Stand
   if (z.ortAn && z.breite && (!ortB || abs(z.breite - ortB) > 300 || abs(z.laenge - ortL) > 500)) {
     int32_t br = z.breite, la = z.laenge;
-    char o[80];
-    snprintf(o, sizeof o, "{\"latitude\":%.5f,\"longitude\":%.5f,\"gps_accuracy\":25}", br / 1e6, la / 1e6);
-    if (mqtt.publish(topic("ort").c_str(), o, true)) ortB = br, ortL = la;
+    if (mqtt.publish(topic("ort").c_str(), ortJson(br, la).c_str(), true)) ortB = br, ortL = la;
   }
   String b = bulliSvg(), tb = topic("bild");  // ~2 KB, gestreamt statt über den 1,3-KB-Puffer
   if (b != bildStand && mqtt.beginPublish(tb.c_str(), b.length(), true)) {
@@ -645,6 +881,8 @@ static bool erlaubteZeichen(const String &s, const char *extra) {
     if (!isalnum((unsigned char)c) && !strchr(extra, c)) return false;
   return true;
 }
+
+static bool wgSchluessel(const String &s) { return s.length() == 44 && s[43] == '=' && erlaubteZeichen(s, "+/="); }
 
 static bool zahl(const String &s, float &v) {
   char *e;
@@ -697,8 +935,10 @@ static void webBefehl() {
 static void webEinstellungen() {
   if (!erlaubt()) return;
   String o = "{";  // Passwörter verlassen das Gerät nie, nur ob eins gesetzt ist
-  jText(o, "ssid", cfg.ssid.c_str());
-  jBool(o, "passGesetzt", cfg.pass.length());
+  for (int i = 0; i < NETZE; i++) {
+    jText(o, K_SSID[i], cfg.netz[i].ssid.c_str());
+    jBool(o, (String(K_PASS[i]) + "Gesetzt").c_str(), cfg.netz[i].pass.length());
+  }
   jBool(o, "mqAn", cfg.mqAn);
   jText(o, "mqHost", cfg.mqHost.c_str());
   jInt(o, "mqPort", cfg.mqPort);
@@ -706,6 +946,9 @@ static void webEinstellungen() {
   jBool(o, "mqPassGesetzt", cfg.mqPass.length());
   jText(o, "mqPrefix", cfg.mqPrefix.c_str());
   jText(o, "mqDisco", cfg.mqDisco.c_str());
+  jInt(o, "weg", cfg.weg);
+  jText(o, "wgZiel", cfg.wgKey.length() ? (cfg.wgIp + " über " + cfg.wgHost + ":" + cfg.wgPort).c_str() : "");
+  jBool(o, "hookGesetzt", cfg.hook.length());
   jBool(o, "webPassGesetzt", cfg.webPass.length());
   jText(o, "apSsid", AP_SSID);
   jBool(o, "apStandard", cfg.apPass == AP_PASS_STANDARD);
@@ -717,13 +960,19 @@ static void webEinstellungen() {
 static void webSpeichern() {
   if (!erlaubt() || !eigeneSeite()) return;
   if (server.hasArg("ssid")) {
-    String s = server.arg("ssid"), p = server.arg("pass");
-    if (s.isEmpty() || s.length() > 32) return fehler("WLAN-Name: 1 bis 32 Zeichen");
-    if (p.length() && (p.length() < 8 || p.length() > 63)) return fehler("WLAN-Passwort: 8 bis 63 Zeichen");
-    if (s != cfg.ssid || p.length()) cfg.pass = p;  // neues Netz ohne Passwort = offenes Netz
-    cfg.ssid = s;
-    prefs.putString("ssid", cfg.ssid);
-    prefs.putString("pass", cfg.pass);
+    for (int i = 0; i < NETZE; i++) {
+      String s = server.arg(K_SSID[i]), p = server.arg(K_PASS[i]);
+      if ((!i && s.isEmpty()) || s.length() > 32) return fehler("WLAN-Name: 1 bis 32 Zeichen");
+      if (p.length() && (p.length() < 8 || p.length() > 63)) return fehler("WLAN-Passwort: 8 bis 63 Zeichen");
+    }
+    for (int i = 0; i < NETZE; i++) {
+      if (!server.hasArg(K_SSID[i])) continue;  // fehlt das Feld ganz, bleibt das Netz. Leer = löschen.
+      String s = server.arg(K_SSID[i]), p = server.arg(K_PASS[i]);
+      if (s != cfg.netz[i].ssid || p.length()) cfg.netz[i].pass = p;  // neues Netz ohne Passwort = offenes Netz
+      cfg.netz[i].ssid = s;
+      prefs.putString(K_SSID[i], s);
+      prefs.putString(K_PASS[i], cfg.netz[i].pass);
+    }
     neuVerbinden = true;
   }
   if (server.hasArg("mqHost")) {
@@ -736,6 +985,7 @@ static void webSpeichern() {
     if (port < 1 || port > 65535) return fehler("Port: 1 bis 65535");
     if (u.length() > 63 || p.length() > 63) return fehler("Benutzer/Passwort: höchstens 63 Zeichen");
     if (pre.isEmpty() || pre.length() > 31 || !erlaubteZeichen(pre, "_-")) return fehler("Topic: 1 bis 31 Zeichen, nur a–z, 0–9, _ und -");
+    if (cfg.weg == TUNNEL && !IPAddress().fromString(h)) return fehler("Für den WireGuard-Tunnel hier die IP-Adresse des Brokers eintragen");
     if (dis.isEmpty() || dis.length() > 31 || !erlaubteZeichen(dis, "_-")) return fehler("Discovery-Präfix: nur a–z, 0–9, _ und -");
     cfg.mqAn = an, cfg.mqHost = h, cfg.mqPort = port, cfg.mqUser = u, cfg.mqPrefix = pre, cfg.mqDisco = dis;
     if (p.length() || u.isEmpty()) cfg.mqPass = p;
@@ -746,6 +996,35 @@ static void webSpeichern() {
     prefs.putString("mqpass", cfg.mqPass);
     prefs.putString("mqprefix", cfg.mqPrefix);
     prefs.putString("mqdisco", cfg.mqDisco);
+    mqttNeu = true;
+  }
+  if (server.hasArg("weg")) {
+    String key = server.arg("wgKey"), pub = server.arg("wgPub"), psk = server.arg("wgPsk"), ip = server.arg("wgIp"), host = server.arg("wgHost");
+    String hook = server.arg("hook");
+    long port = server.arg("wgPort").toInt(), weg = server.arg("weg").toInt();
+    if (weg < DIREKT || weg > WEBHOOK) return fehler("Unbekannter Weg");
+    if (weg == TUNNEL) {
+      if (key.isEmpty() && cfg.wgKey.isEmpty()) return fehler("WireGuard-Datei fehlt");
+      if (key.length() && (!wgSchluessel(key) || !wgSchluessel(pub) || (psk.length() && !wgSchluessel(psk)))) return fehler("WireGuard-Datei: Schlüssel ungültig");
+      if (key.length() && !IPAddress().fromString(ip)) return fehler("WireGuard-Datei: IPv4-Adresse fehlt");
+      if (key.length() && (host.isEmpty() || host.length() > 63 || !erlaubteZeichen(host, ".-") || port < 1 || port > 65535)) return fehler("WireGuard-Datei: Endpoint ungültig");
+      if (!IPAddress().fromString(cfg.mqHost)) return fehler("Zuerst unter MQTT die IP-Adresse des Brokers eintragen, Namen gelten im Tunnel nicht");
+    }
+    if (weg == WEBHOOK && hook.isEmpty() && cfg.hook.isEmpty()) return fehler("Webhook-Adresse fehlt");
+    if (hook.length() && (!hook.startsWith("https://") || hook.length() > 300 || !erlaubteZeichen(hook, ":/.-_~%?=&"))) return fehler("Webhook-Adresse: muss mit https:// beginnen");
+    tunnelAus();  // die Bibliothek zeigt auf die alten Texte
+    if (weg == TUNNEL && key.length()) cfg.wgKey = key, cfg.wgPub = pub, cfg.wgPsk = psk, cfg.wgIp = ip, cfg.wgHost = host, cfg.wgPort = port;
+    if (weg == WEBHOOK && hook.length()) cfg.hook = hook;
+    if (weg == DIREKT) cfg.wgKey = cfg.wgPub = cfg.wgPsk = cfg.wgIp = cfg.wgHost = cfg.hook = "";  // Aus = Zugänge löschen
+    cfg.weg = weg;
+    prefs.putUChar("weg", cfg.weg);
+    prefs.putString("hook", cfg.hook);
+    prefs.putString("wgkey", cfg.wgKey);
+    prefs.putString("wgpub", cfg.wgPub);
+    prefs.putString("wgpsk", cfg.wgPsk);
+    prefs.putString("wgip", cfg.wgIp);
+    prefs.putString("wghost", cfg.wgHost);
+    prefs.putUShort("wgport", cfg.wgPort);
     mqttNeu = true;
   }
   if (server.hasArg("webPass") || server.hasArg("apPass")) {
@@ -761,7 +1040,8 @@ static void webSpeichern() {
 
 static void webWlanSuche() {
   if (!erlaubt()) return;
-  int n = WiFi.scanNetworks();  // blockiert 2–4 s, nur diese Task
+  while (WiFi.scanComplete() == WIFI_SCAN_RUNNING) delay(20);  // die eigene Suche läuft gerade: ihr Ergebnis nehmen
+  int n = sucht ? WiFi.scanComplete() : WiFi.scanNetworks();   // blockiert 2–4 s, nur diese Task
   String o = "[";
   for (int i = 0; i < n; i++) {
     if (WiFi.SSID(i).isEmpty()) continue;
@@ -772,7 +1052,7 @@ static void webWlanSuche() {
     o.setCharAt(o.length() - 1, '}');
     o += ',';
   }
-  WiFi.scanDelete();
+  if (!sucht) WiFi.scanDelete();
   if (o.length() > 1) o.setCharAt(o.length() - 1, ']');
   else o += ']';
   server.send(200, "application/json", o);

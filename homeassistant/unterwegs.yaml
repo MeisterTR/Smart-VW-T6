@@ -1,0 +1,72 @@
+blueprint:
+  name: Smart VW T6 – Daten von unterwegs
+  description: >-
+    Nimmt die Daten an, die das Gateway unterwegs per Webhook schickt, und gibt sie an MQTT weiter.
+    Die Entitäten legt das Gerät selbst an, dafür muss es einmal zu Hause mit dem MQTT-Broker verbunden gewesen sein.
+    Kommt 5 min nichts mehr, steht der Bulli auf „nicht verfügbar“.
+  domain: automation
+  author: MeisterTR
+  source_url: https://github.com/MeisterTR/Smart-VW-T6/blob/main/homeassistant/unterwegs.yaml
+  homeassistant:
+    min_version: "2024.10.0"
+  input:
+    webhook_id:
+      name: Webhook-ID
+      description: >-
+        Eine lange Zufallsfolge aus Buchstaben und Ziffern, mindestens 30 Zeichen. Sie wirkt wie ein Passwort:
+        Wer sie kennt, kann falsche Werte schicken.
+      selector:
+        text:
+    topic:
+      name: Topic
+      description: Wie im Gerät unter Setup → MQTT.
+      default: smartvwt6
+      selector:
+        text:
+
+mode: restart # jede neue Meldung startet die 5 min neu
+
+variables:
+  topic: !input topic
+
+triggers:
+  - trigger: webhook
+    webhook_id: !input webhook_id
+    allowed_methods: [POST]
+    local_only: false
+
+conditions:
+  - "{{ trigger.json is defined and trigger.json.state is defined }}"
+
+actions:
+  - action: mqtt.publish
+    data:
+      topic: "{{ topic }}/state"
+      payload: "{{ trigger.json.state | to_json }}"
+      retain: true
+  - action: mqtt.publish
+    data:
+      topic: "{{ topic }}/status"
+      payload: online
+      retain: true
+  - if: "{{ trigger.json.ort is defined }}"
+    then:
+      - action: mqtt.publish
+        data:
+          topic: "{{ topic }}/ort"
+          payload: "{{ trigger.json.ort | to_json }}"
+          retain: true
+  - if: "{{ trigger.json.bild is defined }}"
+    then:
+      - action: mqtt.publish
+        data:
+          topic: "{{ topic }}/bild"
+          payload: "{{ trigger.json.bild }}"
+          retain: true
+  - delay:
+      minutes: 5
+  - action: mqtt.publish
+    data:
+      topic: "{{ topic }}/status"
+      payload: offline
+      retain: true
