@@ -6,3 +6,4 @@ __pycache__/
 Thumbs.db
 *.orig
 src/idf_component.yml
+/Archiv/
