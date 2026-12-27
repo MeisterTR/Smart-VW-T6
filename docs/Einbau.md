@@ -5,6 +5,7 @@
 - [Teile](#teile)
 - [Verdrahtung](#verdrahtung)
 - [Aufbau](#aufbau)
+- [Gehäuse](#gehäuse)
 - [Spannungen](#spannungen)
 - [Transceiver vorbereiten](#transceiver-vorbereiten)
 - [Einbau im Auto](#einbau-im-auto)
@@ -54,6 +55,15 @@ Die drei Platinen sitzen übereinander: oben der Step-down, in der Mitte der XIA
 
 Das passt so für das CAN-Modul mit sechs Löchern in einer Reihe (3V3, GND, CTX, CRX, CANH, CANL) und den kleinen Step-down mit EN, IN+, GND, VO+ an einer Kante. Bei anderen Modulen zählt der Aufdruck.
 
+## Gehäuse
+
+Zum Selberdrucken, zwei Teile für den Aufbau oben, zusammen etwa 23 × 25 mm groß. GitHub zeigt sie beim Anklicken in 3D:
+
+- [Unterteil.stl](../gehaeuse/Unterteil.stl): 17 mm hoch, mit Öffnungen an zwei Seiten
+- [Deckel.stl](../gehaeuse/Deckel.stl): mit Lüftungsschlitzen
+
+Beide liegen schon richtig zum Drucken, Stützen braucht es nicht. Bewährt: PETG mit 0,16 mm Schichthöhe. PLA wird im Sommer im Auto weich.
+
 ## Spannungen
 
 > [!CAUTION]
@@ -93,7 +103,7 @@ Vorher am Tisch fertig machen: Transceiver vorbereiten, alles verlöten, [flashe
    | CAN Low | orange/braun | 2 | CANL am Transceiver |
 
    Mit dem Y-Adapter bleibt die Dachuhr angesteckt, und im Auto wird kein Kabel geschnitten. Vor dem Anschließen Plus und Minus nachmessen.
-3. **Modul und Antenne hinter der Abdeckung verstauen.** Das Modul in ein kleines Gehäuse setzen, damit nichts an Metall kommt. Die Antenne hinter Kunststoff legen, nicht unter Blech.
+3. **Modul und Antenne hinter der Abdeckung verstauen.** Das Modul in das [Gehäuse](#gehäuse) setzen, damit nichts an Metall kommt. Die Antenne hinter Kunststoff legen, nicht unter Blech.
 4. **Abdeckung wieder aufklipsen.** Von außen ist nichts zu sehen.
 
 Zum Rückbau die Abdeckung abnehmen und den Adapter wieder abziehen.
