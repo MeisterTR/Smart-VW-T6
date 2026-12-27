@@ -4,6 +4,7 @@
 
 - [Teile](#teile)
 - [Verdrahtung](#verdrahtung)
+- [Aufbau](#aufbau)
 - [Spannungen](#spannungen)
 - [Transceiver vorbereiten](#transceiver-vorbereiten)
 - [Einbau im Auto](#einbau-im-auto)
@@ -38,6 +39,20 @@ Zum Auto gehen nur **vier Leitungen**, alle liegen am Stecker der Standheizungs-
 | VBUS (5 V) | – | Pin 13 Dauerplus (rot), über Sicherung und Step-down |
 
 D6/D7 (GPIO16/17) sind absichtlich frei: Auf GPIO16 gibt der Bootloader beim Start sein Log aus, das ginge sonst auf den Bus.
+
+## Aufbau
+
+Die drei Platinen sitzen übereinander: oben der Step-down, in der Mitte der XIAO, unten das CAN-Modul. Zwei kurze Stiftleisten halten alles zusammen, dazu kommen zwei Kabel.
+
+<p align="center">
+  <img src="aufbau.png" width="800" alt="Zeichnung: Step-down oben, XIAO ESP32-C6 in der Mitte, CAN-Modul unten. Eine 2er-Stiftleiste verbindet VO+ mit VBUS und GND mit GND, eine zweite CTX mit D4 und CRX mit D5. Zwei Kabel gehen vom CAN-Modul an 3V3 und GND.">
+</p>
+
+- **Step-down auf dem XIAO:** Bauteile nach oben, VO+ auf VBUS, GND auf GND. **Nur diese zwei Stifte einsetzen:** Genau über dem 3V3-Pin liegt IN+ mit 12 V. Etwa 4 mm Abstand lassen, sonst stößt die Platine an die USB-Buchse.
+- **CAN-Modul unter dem XIAO:** Bauteile nach oben, also zum XIAO hin. CTX sitzt dann genau unter D4 und CRX unter D5. Auch hier nur zwei Stifte.
+- **Zwei Kabel** vom CAN-Modul: 3V3 an 3V3 und GND an GND.
+
+Das passt so für das CAN-Modul mit sechs Löchern in einer Reihe (3V3, GND, CTX, CRX, CANH, CANL) und den kleinen Step-down mit EN, IN+, GND, VO+ an einer Kante. Bei anderen Modulen zählt der Aufdruck.
 
 ## Spannungen
 
