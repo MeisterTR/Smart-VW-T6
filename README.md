@@ -112,7 +112,11 @@ So findest du es heraus: einbauen, erst nur mithören und prüfen, ob Türen, Sc
 
 **Du brauchst:** Seeed XIAO ESP32-C6, CAN-Transceiver SN65HVD230, Step-down von 12 auf 5 V, 2,4-GHz-Antenne, 1-A-Sicherung und Y-Adapter für den Dachuhr-Stecker. Etwas Löten gehört dazu.
 
-1. **Zusammenbauen:** verlöten und den Transceiver vorbereiten → [Hardware](docs/Einbau.md#verdrahtung)
+<p align="center">
+  <a href="docs/Einbau.md#aufbau"><img src="docs/aufbau.png" width="640" alt="Zeichnung vom Aufbau: Step-down oben, XIAO ESP32-C6 in der Mitte, CAN-Modul unten, verbunden mit zwei 2er-Stiftleisten und zwei Kabeln"></a>
+</p>
+
+1. **Zusammenbauen:** erst den Transceiver [vorbereiten](docs/Einbau.md#transceiver-vorbereiten), dann alles wie in der Zeichnung verlöten → [Hardware](docs/Einbau.md#aufbau)
 2. **Flashen** am Tisch per USB mit [PlatformIO](https://platformio.org/) → [Anleitung](docs/Einrichtung.md#flashen)
 
    ```powershell
