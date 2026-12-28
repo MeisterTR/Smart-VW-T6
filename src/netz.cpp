@@ -23,7 +23,7 @@ extern const char webSeite[] asm("_binary_web_index_html_start");  // web/index.
 #define AP_SSID "Smart-VW-T6"
 #define HOSTNAME "smart-vw-t6"
 #define AP_PASS_STANDARD "smartvwt6"  // Hotspot beim ersten Start, steht in der README. Nach dem Einrichten im Web ändern.
-#define VERSION "0.10.2"
+#define VERSION "0.10.3"
 #define WEB_USER "t6"     // Benutzername, falls ein Web-Passwort gesetzt ist
 #define BUS_PORT 3333     // Bus-Zugang übers WLAN: mitschnitt.py socket://smart-vw-t6.local:3333
 #define BUS_FREI_MIN 60   // so lange gilt eine Freigabe im Web
@@ -572,13 +572,22 @@ static String bulliSvg() {
 // ---------- MQTT ----------
 static String topic(const char *s) { return cfg.mqPrefix + "/" + s; }
 
+// Bedienung und was nur im Moment gilt, wird ohne Verbindung "nicht verfügbar". Alles andere behält in HA den letzten Wert.
+static bool nurLive(const char *komp, const char *oid) {
+  for (auto k : {"switch", "number", "button"})
+    if (!strcmp(komp, k)) return true;
+  for (auto o : {"zustand", "rest", "brenner", "pumpe", "campzustand", "zuendung", "bus", "wlan", "ip"})
+    if (!strcmp(oid, o)) return true;
+  return false;
+}
+
 // Eine Entität für Home Assistant anmelden (MQTT-Discovery, Kurzschlüssel laut HA-Doku)
 static void disco(const char *komp, const char *oid, const char *name, const String &extra) {
   String t = cfg.mqDisco + "/" + komp + "/t6dachuhr_" + id + "/" + oid + "/config";
-  bool ohne = !strcmp(komp, "image") || !strcmp(komp, "device_tracker");  // Bild und Standort haben eigene Topics
+  bool ohne = !strcmp(komp, "image") || !strcmp(komp, "device_tracker") || !strcmp(oid, "verbindung");  // haben eigene Topics
   String st = ohne ? String() : ",\"stat_t\":\"" + topic("state") + "\"";
   String p = "{\"name\":\"" + String(name) + "\",\"uniq_id\":\"t6dachuhr_" + id + "_" + oid + "\"" + st +
-             ",\"avty_t\":\"" + topic("status") + "\",\"dev\":{\"ids\":[\"t6dachuhr_" + id +
+             (nurLive(komp, oid) ? ",\"avty_t\":\"" + topic("status") + "\"" : String()) + ",\"dev\":{\"ids\":[\"t6dachuhr_" + id +
              "\"],\"name\":\"" NAME "\",\"mdl\":\"Seeed XIAO ESP32-C6\",\"mf\":\"Eigenbau\",\"sw\":\"" VERSION "\",\"cu\":\"http://" + WiFi.localIP().toString() +
              "\"}," + extra + "}";  // cu = Link zur Weboberfläche auf der Geräteseite in HA
   mqtt.publish(t.c_str(), p.c_str(), true);
@@ -638,6 +647,8 @@ static void discovery() {
   disco("binary_sensor", "tueren", "Türen", tri("offen", "ON", "OFF") + ",\"dev_cla\":\"door\"");
   for (auto &t : TUER) disco("binary_sensor", t.id, t.name, tri(t.id, "ON", "OFF") + ",\"dev_cla\":\"door\"");
   disco("image", "draufsicht", "Draufsicht", "\"image_topic\":\"" + topic("bild") + "\",\"content_type\":\"image/svg+xml\"");
+  // Zeigt, ob die übrigen Werte frisch sind. "Zuletzt geändert" ist bei "Getrennt" der letzte Kontakt.
+  disco("binary_sensor", "verbindung", "Verbindung", "\"stat_t\":\"" + topic("status") + "\",\"pl_on\":\"online\",\"pl_off\":\"offline\",\"dev_cla\":\"connectivity\"");
   disco("binary_sensor", "bus", "Bus wach", an + "bus" + ende + ",\"dev_cla\":\"connectivity\",\"ent_cat\":\"diagnostic\"");
   disco("sensor", "wlan", "WLAN-Signal", "\"val_tpl\":\"{{ value_json.rssi }}\",\"dev_cla\":\"signal_strength\",\"unit_of_meas\":\"dBm\",\"ent_cat\":\"diagnostic\"" + m);
   disco("sensor", "ip", "IP-Adresse", "\"val_tpl\":\"{{ value_json.ip }}\",\"ic\":\"mdi:ip-network\",\"ent_cat\":\"diagnostic\"");

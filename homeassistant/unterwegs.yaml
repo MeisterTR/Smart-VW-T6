@@ -3,7 +3,7 @@ blueprint:
   description: >-
     Nimmt die Daten an, die das Gateway unterwegs per Webhook schickt, und gibt sie an MQTT weiter.
     Die Entitäten legt das Gerät selbst an, dafür muss es einmal zu Hause mit dem MQTT-Broker verbunden gewesen sein.
-    Kommt 5 min nichts mehr, steht der Bulli auf „nicht verfügbar“.
+    Kommt 5 min nichts mehr, gilt der Bulli als getrennt.
   domain: automation
   author: MeisterTR
   source_url: https://github.com/MeisterTR/Smart-VW-T6/blob/main/homeassistant/unterwegs.yaml

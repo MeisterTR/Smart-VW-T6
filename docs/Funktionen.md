@@ -80,7 +80,7 @@ Nach dem Abstellen bleibt der letzte Stand stehen, bis die Zündung wieder an is
 
 ## Standort
 
-Ab Werk aus. Bei Autos mit Navi steht die GPS-Position auf dem Bus. Unter **Setup → Gerät** freigegeben, geht sie an Home Assistant, solange das Gerät im WLAN ist. Für unterwegs braucht es einen Hotspot und einen Weg nach Hause, siehe [Daten von unterwegs](Unterwegs.md). Sonst steht der Bulli in Home Assistant auf „nicht verfügbar“.
+Ab Werk aus. Bei Autos mit Navi steht die GPS-Position auf dem Bus. Unter **Setup → Gerät** freigegeben, geht sie an Home Assistant, solange das Gerät im WLAN ist. Für unterwegs braucht es einen Hotspot und einen Weg nach Hause, siehe [Daten von unterwegs](Unterwegs.md). Sonst zeigt Home Assistant die letzte bekannte Position.
 
 Die Weboberfläche zeigt die Position nicht an. Ausschalten löscht die letzte Position beim Broker.
 

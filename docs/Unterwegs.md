@@ -55,7 +55,7 @@ Beide Wege brauchen einen eingerichteten MQTT-Broker (**Setup → MQTT für Home
 
 **Gut zu wissen**
 
-- Kommt 5 min nichts an, setzt die Automation den Bulli auf „nicht verfügbar“.
+- Kommt 5 min nichts an, meldet die Automation den Bulli als getrennt. Die letzten Werte bleiben stehen.
 - Home Assistant antwortet auch auf eine falsche Webhook-ID mit „200“. Steht in der Diagnose „gesendet“ und in HA ändert sich nichts, stimmt meist die ID nicht.
 - Hat der Hotspot kein Internet, reagiert die Weboberfläche beim Senden bis zu 20 s lang nicht.
 

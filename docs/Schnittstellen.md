@@ -14,19 +14,21 @@ Per MQTT-Discovery erscheint das Gerät **„Smart VW T6“** mit:
 - **Schaltern:** Standheizung, „Camping (nur mit Landstrom)“
 - **Zahlen:** Gebläsestufe 1–5, Laufzeit 10–120 min
 - **Sensoren:** Kühlwasser, Motortemperatur, Öltemperatur, Bordspannung, Außentemperatur, Warnungen als Text, Tank, Tankfüllstand in %, Reichweite, Verbrauch Langzeit, Verbrauch und Strecke seit Reset, Kilometerstand, Restlaufzeit, Fenster Fahrer und Beifahrer in %, Heizungszustand, Camping-Zustand, letzte Meldung, WLAN-Signal in dBm (Diagnose, geglättet, neu erst ab 5 dB Unterschied), IP-Adresse (Diagnose)
-- **Binärsensoren:** Schloss, Türen gesamt und jede Tür einzeln, Fenster, Licht, Warnung, Zündung, Brenner, Pumpe, Bus wach
+- **Binärsensoren:** Schloss, Türen gesamt und jede Tür einzeln, Fenster, Licht, Warnung, Zündung, Brenner, Pumpe, Verbindung, Bus wach
 - **Taste:** Verbrauch zurücksetzen
 - **Bild:** Draufsicht (SVG)
 - **Standort**, falls im Setup freigegeben (`device_tracker`). Ausschalten löscht Entität und letzte Position beim Broker.
 
 Auf der Geräteseite führt der Link „Besuchen“ direkt zur Weboberfläche.
 
+Ohne Verbindung behalten Tank, Reichweite, Türen, Standort und die übrigen Fahrzeugwerte ihren letzten Stand. Wie alt er ist, zeigt „Verbindung“: Steht sie auf „Getrennt“, ist ihre letzte Änderung der letzte Kontakt. „Nicht verfügbar“ werden nur Schalter, Zahlen und Taste und was nur im Moment gilt: Heizung, Restlaufzeit, Brenner, Pumpe, Camping-Zustand, Zündung, Bus wach, WLAN-Signal und IP-Adresse.
+
 ### MQTT-Topics
 
 Das Präfix ist einstellbar, Standard `smartvwt6`.
 
 - Zustand als JSON auf `smartvwt6/state`, bei Änderung höchstens 1× pro Sekunde, sonst jede Minute.
-- Verfügbarkeit auf `smartvwt6/status` (Last Will).
+- Verbindung auf `smartvwt6/status` (`online`/`offline`, Last Will).
 - Draufsicht auf `smartvwt6/bild`, der Standort auf `smartvwt6/ort`, falls freigegeben.
 - Befehle auf `smartvwt6/<heizung|camping|stufe|laufzeit>/set`, `PRESS` auf `smartvwt6/verbrauch/set` setzt den Verbrauch zurück.
 
